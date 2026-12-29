@@ -102,16 +102,16 @@ def _sculpt(d, lips=True):
     ax = np.abs(px)
     push = np.zeros_like(px)
     push += 0.045 * _bump(ax, pz, 0.42, -0.10, 0.20, 0.17)  # cheekbones
-    push += 0.045 * _bump(ax, pz, 0.27, 0.33, 0.24, 0.08)  # brow
+    push += 0.026 * _bump(ax, pz, 0.27, 0.33, 0.24, 0.08)  # brow
     push -= 0.115 * _bump(ax, pz, 0.31, 0.10, 0.19, 0.13)  # eye sockets
     push += 0.085 * _bump(px, pz, 0, -0.86, 0.24, 0.13)  # chin
     push -= 0.030 * _bump(px, pz, 0, -0.69, 0.22, 0.06)
     push += 0.045 * _bump(px, pz, 0, -0.47, 0.30, 0.17)  # muzzle
     # Nose: a ridge that grows towards the tip, then two wings.
     ridge = _step(0.30, -0.16, pz) * _step(-0.29, -0.19, pz)
-    push += (0.05 + 0.22 * _step(0.25, -0.17, pz)) * ridge * np.exp(-((px / (0.07 + 0.03 * ridge)) ** 2))
+    push += (0.04 + 0.19 * _step(0.25, -0.17, pz)) * ridge * np.exp(-((px / (0.07 + 0.03 * ridge)) ** 2))
     push += 0.075 * _bump(px, pz, 0, -0.17, 0.105, 0.085)
-    push += 0.085 * _bump(ax, pz, 0.115, -0.205, 0.055, 0.055)
+    push += 0.060 * _bump(ax, pz, 0.108, -0.200, 0.052, 0.052)
     if lips:
         w = np.clip(1 - (ax / (MOUTH_W + 0.02)) ** 2, 0, 1) ** 0.6
         push += 0.040 * w * np.exp(-(((pz - MOUTH_Z - 0.045) / 0.034) ** 2))
@@ -212,16 +212,18 @@ def _hair(mat):
     grow = _step(-0.02, 0.10, z - line)
     # A side parting with volume swept over the top.
     part = x - 0.30
-    volume = 0.055 + 0.20 * _step(0.45, 1.0, z) * (0.55 + 0.45 * _step(0.05, -0.25, part))
-    volume += 0.13 * _step(0.25, -0.35, part) * _step(0.55, 0.9, z) * _step(0.1, 0.65, -y)
-    volume -= 0.05 * np.exp(-((part / 0.035) ** 2)) * _step(0.6, 0.8, z) * _step(-0.5, 0.2, -y)
+    top = _step(0.42, 0.80, z)
+    volume = 0.022 + 0.21 * top * (0.65 + 0.35 * _step(0.05, -0.25, part))
+    volume += 0.17 * _step(0.35, -0.35, part) * _step(0.55, 0.9, z) * _step(0.1, 0.65, -y)
     sweep = 1.0 * x + 0.55 * np.sin(2.2 * y + 0.6) + 0.35 * z
-    flow = np.where(z > 0.55, y * 1.0 + 0.45 * x**2 - 0.25 * x, 0.8 * y + 0.35 * z)
+    flow = np.where(z > 0.55, y * 0.75 + 0.45 * x**2 - 0.75 * x, 0.8 * y + 0.35 * z)
     strands = 0.5 * np.sin(flow * 62 + 3 * np.sin(sweep * 4)) + 0.3 * np.sin(
         flow * 117 + 2 * np.sin(sweep * 7)
     )
-    locks = np.sin(flow * 17 + 1.7 * np.sin(sweep * 3))
-    volume = volume + 0.007 * strands + 0.016 * locks * _step(0.35, 0.8, z)
+    locks = np.sin(flow * 15 + 2.4 * np.sin(sweep * 3.4)) + 0.5 * np.sin(
+        flow * 27 + 2 * np.sin(sweep * 5 + 1)
+    )
+    volume = volume + (0.002 + 0.006 * top) * strands + 0.034 * locks * top
     n = d / np.linalg.norm(d, axis=-1, keepdims=True)
     q = p + n * (volume * grow - 0.10 * (1 - grow))[..., None]
     return _grid(q, rows, cols, "hair", [mat])
@@ -341,36 +343,7 @@ def _loft(rings, name, mat, cols=96, power=2.5):
     return _grid(p, 70, cols, name, [mat])
 
 
-def _torso_front(x, z):
-    """Depth of the jacket front, used to lay the shirt and lapels on it."""
-    return -0.60 - 0.10 * _step(-1.6, -2.7, z) + 0.16 * (abs(x) / 1.2) ** 2 + 0.28 * _step(-2.05, -1.45, z)
-
-
-def _panel(outline, name, mat, lift, thick=0.03):
-    """A cloth panel between two edges, each a list of (x, z), laid on the chest."""
-    left, right = outline
-    n, m = 40, 12
-    ts = np.linspace(0, 1, n)
-
-    def edge(e):
-        k = np.linspace(0, 1, len(e))
-        return np.stack([np.interp(ts, k, [q[i] for q in e]) for i in (0, 1)], -1)
-
-    a, b = edge(left), edge(right)
-    pts = np.zeros((n, m, 3))
-    for j, u in enumerate(np.linspace(0, 1, m)):
-        q = a * (1 - u) + b * u
-        pts[:, j, 0], pts[:, j, 2] = q[:, 0], q[:, 1]
-        pts[:, j, 1] = [_torso_front(xx, zz) - lift for xx, zz in q]
-    o = _grid(pts, n, m, name, [mat], closed=False)
-    s = o.modifiers.new("thick", "SOLIDIFY")
-    s.thickness, s.offset = thick, 0
-    b = o.modifiers.new("soft", "BEVEL")
-    b.width, b.segments = 0.012, 3
-    return o
-
-
-def _hand(mat, cuff):
+def _hand(mat):
     """An open hand, palm up, that points along +X. Fingers and palm melt into one surface."""
     bones = [([(0, 0, 0), (0.18, 0, 0.0), (0.42, 0, 0.01)], 0.17, [0.72, 1.0, 0.95])]
     for k, (y, length) in enumerate(((-0.150, 0.36), (-0.052, 0.42), (0.048, 0.39), (0.140, 0.30))):
@@ -408,115 +381,115 @@ def _hand(mat, cuff):
     melt.mode, melt.voxel_size, melt.use_smooth_shade = "VOXEL", 0.014, True
     soft = hand.modifiers.new("soft", "SMOOTH")
     soft.factor, soft.iterations = 0.6, 9
-    band = _curve("cuff", [(-0.16, 0, 0), (0.02, 0, 0)], 0.185, cuff)
-    return [hand, band]
+    return hand
 
 
 def _body(mats):
+    """A fitted crew-neck T-shirt, bare forearms and a watch."""
+    shirt = _loft(
+        [
+            (-1.30, 0.14, 0.43, 0.42),
+            (-1.42, 0.14, 0.68, 0.50),
+            (-1.56, 0.13, 1.00, 0.56),
+            (-1.78, 0.10, 1.27, 0.62),
+            (-2.2, 0.06, 1.30, 0.68),
+            (-2.9, 0.05, 1.14, 0.66),
+            (-3.8, 0.06, 1.02, 0.62),
+            (-6.0, 0.06, 1.04, 0.62),
+        ],
+        "shirt",
+        mats["shirt"],
+        power=2.25,
+    )
+    # Soft folds that run from the armpits towards the waist.
+    co = np.empty(len(shirt.data.vertices) * 3)
+    shirt.data.vertices.foreach_get("co", co)
+    co = co.reshape(-1, 3)
+    side = _step(0.25, 1.1, np.abs(co[:, 0])) * _step(-1.7, -2.3, co[:, 2])
+    co[:, 1] -= 0.022 * side * np.sin(co[:, 2] * 7 + np.abs(co[:, 0]) * 6) * np.sign(-co[:, 1])
+    shirt.data.vertices.foreach_set("co", co.reshape(-1))
+    ring = [
+        (0.445 * math.cos(t), 0.14 + 0.43 * math.sin(t), -1.335 + 0.045 * math.sin(t))
+        for t in np.linspace(0, 2 * math.pi, 48, endpoint=False)
+    ]
     parts = [
+        shirt,
         _loft(
             [
-                (-0.55, 0.12, 0.36, 0.38),
-                (-1.0, 0.14, 0.36, 0.39),
-                (-1.45, 0.14, 0.42, 0.43),
-                (-1.9, 0.10, 0.55, 0.45),
+                (-0.55, 0.12, 0.33, 0.35),
+                (-1.0, 0.14, 0.33, 0.36),
+                (-1.35, 0.14, 0.38, 0.39),
+                (-1.9, 0.10, 0.50, 0.42),
             ],
             "neck",
             mats["skin"],
             power=2.05,
         ),
-        _loft(
-            [
-                (-1.36, 0.20, 0.42, 0.34),
-                (-1.47, 0.19, 0.72, 0.44),
-                (-1.60, 0.17, 1.10, 0.52),
-                (-1.82, 0.14, 1.42, 0.60),
-                (-2.3, 0.08, 1.46, 0.70),
-                (-3.0, 0.04, 1.30, 0.75),
-                (-4.0, 0.04, 1.20, 0.75),
-                (-6.0, 0.04, 1.20, 0.74),
-            ],
-            "jacket",
-            mats["jacket"],
-            power=2.3,
-        ),
-        _panel(
-            (
-                [(-0.36, -1.36), (-0.34, -1.9), (-0.20, -2.7), (0.0, -3.75)],
-                [(0.36, -1.36), (0.34, -1.9), (0.20, -2.7), (0.02, -3.75)],
-            ),
-            "shirt",
-            mats["shirt"],
-            0.075,
-        ),
-        _curve("tie", [(0, -0.52, -1.58), (0, -0.70, -1.78)], 0.085, mats["tie"], taper=[1.0, 0.75]),
-        _panel(
-            ([(-0.055, -1.76), (-0.10, -2.4), (-0.13, -3.70)], [(0.055, -1.76), (0.10, -2.4), (0.13, -3.70)]),
-            "tie",
-            mats["tie"],
-            0.105,
-            0.03,
-        ),
-        _curve(
-            "arm",
-            [
-                (-0.95, 0.12, -1.98),
-                (-1.32, 0.12, -2.02),
-                (-1.58, 0.10, -2.7),
-                (-1.64, 0.02, -3.8),
-                (-1.55, -0.3, -5.6),
-            ],
-            0.42,
-            mats["jacket"],
-            taper=[0.7, 1.0, 1.0, 0.86, 0.8],
-        ),
-        _curve(
-            "arm",
-            [
-                (0.95, 0.12, -1.98),
-                (1.32, 0.12, -2.02),
-                (1.60, 0.10, -2.7),
-                (1.68, 0.04, -3.35),
-                (1.66, -0.12, -3.72),
-            ],
-            0.42,
-            mats["jacket"],
-            taper=[0.7, 1.0, 1.0, 0.88, 0.84],
-        ),
+        _curve("collar", ring, 0.045, mats["rib"], cyclic=True),
     ]
     for s in (-1, 1):
-        inner = [(s * 0.40, -1.34), (s * 0.40, -1.75), (s * 0.27, -2.5), (s * 0.01, -3.72)]
-        outer = [(s * 0.62, -1.40), (s * 0.78, -2.0), (s * 0.60, -2.62), (s * 0.05, -3.78)]
-        parts.append(_panel((inner, outer), "lapel", mats["lapel"], 0.115, 0.045))
-        parts.append(
-            _panel(
-                (
-                    [(s * 0.03, -1.52), (s * 0.13, -1.66), (s * 0.24, -1.93)],
-                    [(s * 0.42, -1.18), (s * 0.47, -1.40), (s * 0.36, -1.86)],
-                ),
-                "collar",
-                mats["shirt"],
-                0.15,
-                0.04,
-            )
-        )
+        sleeve = [
+            (s * 0.85, 0.10, -1.92),
+            (s * 1.16, 0.10, -1.94),
+            (s * 1.37, 0.09, -2.35),
+            (s * 1.45, 0.07, -2.86),
+        ]
+        parts.append(_curve("sleeve", sleeve, 0.40, mats["shirt"], taper=[0.72, 0.98, 0.98, 0.90]))
+        hem = [
+            (s * 1.445 + 0.355 * math.cos(t), 0.07 + 0.355 * math.sin(t), -2.84 + s * 0.05 * math.cos(t))
+            for t in np.linspace(0, 2 * math.pi, 40, endpoint=False)
+        ]
+        parts.append(_curve("hem", hem, 0.022, mats["rib"], cyclic=True))
+    parts += [
+        _curve(
+            "arm",
+            [
+                (-1.40, 0.08, -2.4),
+                (-1.49, 0.06, -3.0),
+                (-1.53, 0.0, -3.7),
+                (-1.48, -0.18, -4.6),
+                (-1.40, -0.4, -5.6),
+            ],
+            0.29,
+            mats["skin"],
+            taper=[0.95, 1.0, 0.92, 0.95, 0.7],
+        ),
+        _curve(
+            "arm",
+            [(1.40, 0.08, -2.4), (1.50, 0.06, -3.0), (1.58, 0.02, -3.45), (1.61, -0.08, -3.70)],
+            0.29,
+            mats["skin"],
+            taper=[0.95, 1.0, 0.93, 0.90],
+        ),
+        _sphere("elbow", 0.262, (1.61, -0.08, -3.70), mats["skin"]),
+    ]
+    badge = bpy.data.curves.new("print", "FONT")
+    badge.body, badge.size, badge.align_x, badge.offset, badge.extrude = "</>", 0.40, "CENTER", 0.012, 0.004
+    badge.materials.append(mats["print"])
+    o = bpy.data.objects.new("print", badge)
+    bpy.context.scene.collection.objects.link(o)
+    o.location, o.rotation_euler = (0, -0.645, -2.42), (math.pi / 2, 0, 0)
+    parts.append(o)
     # The forearm turns at the elbow, so the open hand can move while he talks.
     elbow = bpy.data.objects.new("elbow", None)
     bpy.context.scene.collection.objects.link(elbow)
-    elbow.location = (1.64, -0.10, -3.72)
+    elbow.location = (1.61, -0.10, -3.70)
     fore = _curve(
         "forearm",
-        [(0, 0, 0), (0.0, -0.40, 0.16), (0.02, -0.95, 0.42), (0.04, -1.32, 0.60)],
-        0.36,
-        mats["jacket"],
-        taper=[1.0, 0.98, 0.78, 0.66],
+        [(0, 0, 0), (0.0, -0.40, 0.16), (0.02, -0.95, 0.42), (0.04, -1.36, 0.62)],
+        0.27,
+        mats["skin"],
+        taper=[0.97, 1.02, 0.78, 0.56],
+    )
+    watch = _curve(
+        "watch", [(0.028, -1.12, 0.505), (0.034, -1.24, 0.562)], 0.186, mats["frame"], taper=[1.0, 0.95]
     )
     wrist = bpy.data.objects.new("wrist", None)
     bpy.context.scene.collection.objects.link(wrist)
-    wrist.location, wrist.rotation_euler = (0.05, -1.38, 0.63), (0.35, -0.30, -0.75)
-    for o in _hand(mats["skin"], mats["shirt"]):
-        o.parent = wrist
-    fore.parent = wrist.parent = elbow
+    wrist.location, wrist.rotation_euler = (0.05, -1.36, 0.62), (0.35, -0.30, -0.75)
+    hand = _hand(mats["skin"])
+    hand.parent = wrist
+    fore.parent = watch.parent = wrist.parent = elbow
     return [*parts, elbow], elbow, wrist
 
 
@@ -533,10 +506,9 @@ def build(seed, frames, fps, mouth):
         "glint": _mat("glint", (1, 1, 1), 0.2, glow=2.0),
         "hair": _mat("hair", HAIR, 0.42),
         "frame": _mat("frame", (0.008, 0.008, 0.012), 0.22, coat=0.8),
-        "jacket": _mat("jacket", (0.018, 0.030, 0.085), 0.72),
-        "lapel": _mat("lapel", (0.013, 0.021, 0.062), 0.6),
-        "shirt": _mat("shirt", (0.74, 0.78, 0.86), 0.7),
-        "tie": _mat("tie", (0.16, 0.05, 0.62), 0.45),
+        "shirt": _mat("shirt", (0.50, 0.54, 0.64), 0.85),
+        "print": _mat("print", (0.20, 0.07, 0.80), 0.6),
+        "rib": _mat("rib", (0.50, 0.55, 0.67), 0.9),
     }
     scene = bpy.context.scene
     root, neck = (bpy.data.objects.new(n, None) for n in ("host", "host-head"))
@@ -551,7 +523,7 @@ def build(seed, frames, fps, mouth):
     body, elbow, wrist = _body(mats)
     for o in body:
         o.parent = root
-    _freeze([o for o in root.children_recursive if o.type in {"MESH", "CURVE"} and o is not head])
+    _freeze([o for o in root.children_recursive if o.type in {"MESH", "CURVE", "FONT"} and o is not head])
     keys = head.data.shape_keys.key_blocks
     _speak(keys, mouth)
     _live(random.Random(seed), root, neck, lids, elbow, wrist, frames, fps, mouth)  # noqa: S311
