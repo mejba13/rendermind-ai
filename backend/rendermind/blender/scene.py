@@ -143,7 +143,6 @@ def text(
     d = bpy.data.curves.new("text", "FONT")
     d.body, d.font, d.size, d.align_x = body, FONT, size, align
     d.align_y = "TOP" if max_h else "CENTER"
-    d.offset = bold
     if max_h:
         d.text_boxes[0].width = width
         d.space_line = 1.12
@@ -159,6 +158,11 @@ def text(
         if not (too_wide or too_tall):
             break
         d.size *= 0.95
+    # Not `d.offset`: Inter draws the bar of the A in reverse, so an offset thins it instead.
+    for dx, dy in ((-1, -1), (-1, 1), (1, -1), (1, 1)) if bold else ():
+        copy = bpy.data.objects.new("bold", d)
+        copy.parent, copy.location = o, (dx * bold, dy * bold, 0)
+        scene.collection.objects.link(copy)
     return o
 
 
@@ -442,7 +446,7 @@ def versus(v):
         for i, p in enumerate(points):
             z = CZ + 0.55 - i * 0.85
             pop(sphere(x - W * 0.19, z, 0.07, mat, -0.05), T0 + delay + 0.7 + 0.4 * i)
-            o = text(p, x - W * 0.19 + 0.18, z, 0.32, align="LEFT", width=W * 0.475 - 0.55)
+            o = text(p, x - W * 0.19 + 0.18, z, 0.32, align="LEFT", width=W * 0.4275 - 0.38)
             pop(o, T0 + delay + 0.7 + 0.4 * i)
 
 
