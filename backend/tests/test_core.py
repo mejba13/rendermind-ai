@@ -1,10 +1,12 @@
+from types import SimpleNamespace
+
 import pytest
 from pydantic import ValidationError
 
 from rendermind import captions, planner, produce, render, sources, voice
 from rendermind.agents import AgentOutputInvalid, Attempt
 from rendermind.policy import Provider
-from rendermind.schemas import Cue, Hub, Tokens
+from rendermind.schemas import Cue, Host, Hub, Tokens
 
 from .conftest import SOURCE
 
@@ -70,7 +72,18 @@ def test_repair_loop_only_replans_criticised_cards(cards, monkeypatch):
             if len(planned) == 1
             else {"type": "network", "layers": [3, 3]}
         )
-        return attempt({"choices": [{"number": n, "visual": kind} for n in numbers]})
+        return attempt(
+            {
+                "choices": [
+                    {
+                        "number": n,
+                        "visual": kind,
+                        "explanation": "A plain example that a beginner can picture at once.",
+                    }
+                    for n in numbers
+                ]
+            }
+        )
 
     monkeypatch.setattr(planner, "ask_claude", claude)
     monkeypatch.setattr(planner, "ask_codex", lambda p, s: attempt({"issues": next(reviews)}))
@@ -104,3 +117,31 @@ def test_scene_key_changes_only_with_the_scene(cards, visual):
     assert produce.scene_key(a, render.MASTER) != produce.scene_key(a, render.PREVIEW)
     b = a.model_copy(update={"narration": "Different."})
     assert produce.scene_key(a, render.MASTER) != produce.scene_key(b, render.MASTER)
+
+
+def test_host_and_explanations_reach_every_scene(cards, visual):
+    host = Host(name="Ada Teacher", role="AI Engineer")
+    words = {1: "It is like sorting socks by colour before you fold them.", 2: ""}
+    plain = planner.build_storyboard("T", "d", cards, {1: visual, 2: visual})
+    board = planner.build_storyboard("T", "d", cards, {1: visual, 2: visual}, words, host, "Aida Teacher")
+    assert all(s.host == host for s in board.scenes)
+    assert "I am Aida Teacher, an AI Engineer" in board.scenes[0].narration
+    card = next(s for s in board.scenes if s.id == "card-001")
+    assert card.narration.endswith(words[1])
+    assert words[1] not in card.body
+    assert board.digest() != plain.digest()
+    assert any("explanations" in f.message for f in planner.check_storyboard(board, cards))
+
+
+def test_mouth_opens_on_vowels_and_closes_on_m_and_in_pauses():
+    def sound(p, start, end):
+        return SimpleNamespace(phoneme=p, start=start, end=end)
+
+    track = voice.mouth_track(
+        [sound("m", 0, 0.1), sound("ˈ", 0.1, 0.1), sound("ɑ", 0.1, 0.3), sound("m", 0.9, 1)]
+    )
+    at = {t: shape for t, *shape in track}
+    assert at[round(voice.LEAD_S + 0.05, 3)][0] == 0
+    assert at[round(voice.LEAD_S + 0.2, 3)][0] > 0.6
+    assert at[round(voice.LEAD_S + 0.35, 3)] == list(voice.REST)
+    assert [k[0] for k in track] == sorted(k[0] for k in track)

@@ -21,7 +21,7 @@ class ProductionWorkflow:
         self._paused = False
 
     @workflow.signal
-    def decision_made(self) -> None:
+    def changed(self) -> None:
         self._woken = True
 
     @workflow.signal
@@ -36,9 +36,14 @@ class ProductionWorkflow:
     def paused(self) -> bool:
         return self._paused
 
-    async def _wait_for_decision(self) -> None:
+    async def _wait_for_change(self) -> None:
         await workflow.wait_condition(lambda: self._woken)
         self._woken = False
+
+    async def _draw(self, pid: str) -> None:
+        await workflow.execute_activity(
+            act.render_stills, pid, start_to_close_timeout=timedelta(minutes=30), **SLOW
+        )
 
     async def _stage(self, pid: str, stage: str, message: str, error: str | None = None) -> None:
         await workflow.execute_activity(act.set_stage, args=[pid, stage, message, error], **QUICK)
@@ -76,14 +81,13 @@ class ProductionWorkflow:
                         for c in chapters[i : i + 3]
                     )
                 )
-            draft = await workflow.execute_activity(act.save_storyboard, args=[pid, plans], **QUICK)
+            await workflow.execute_activity(act.save_storyboard, args=[pid, plans], **QUICK)
             await self._stage(pid, "storyboarding", "Rendering storyboard pictures")
-            await workflow.execute_activity(
-                act.render_stills, args=[pid, draft], start_to_close_timeout=timedelta(minutes=30), **SLOW
-            )
+            await self._draw(pid)
             await self._stage(pid, "awaiting_plan_approval", "Screenplay and storyboard need your approval")
             while revision is None:
-                await self._wait_for_decision()
+                await self._wait_for_change()
+                await self._draw(pid)
                 revision = await workflow.execute_activity(act.approved_revision, pid, **QUICK)
 
         await self._stage(pid, "rendering", "Rendering scenes in 4K")
@@ -107,6 +111,6 @@ class ProductionWorkflow:
         )
         await self._stage(pid, "awaiting_final_approval", "The video needs your final approval")
         while not await workflow.execute_activity(act.final_approved, args=[pid, digest], **QUICK):
-            await self._wait_for_decision()
+            await self._wait_for_change()
         await self._stage(pid, "approved", "Approved and ready to export")
         return digest

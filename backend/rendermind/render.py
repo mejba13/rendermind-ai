@@ -4,6 +4,7 @@ import json
 import shutil
 import subprocess
 import tempfile
+import threading
 from collections.abc import Callable
 from pathlib import Path
 
@@ -14,10 +15,15 @@ from .schemas import Finding, Scene
 FPS = 30
 MASTER, PREVIEW = (3840, 2160), (1920, 1080)
 TEMPLATE = Path(__file__).parent / "blender" / "scene.py"
+PRESENTER = TEMPLATE.with_name("presenter.py")
 
 
 class RenderError(RuntimeError):
     pass
+
+
+class RenderStopped(RuntimeError):
+    """The person cancelled, or the worker is shutting down."""
 
 
 def _profile(job: Path) -> str:
@@ -37,6 +43,8 @@ def render(
     *,
     stills: list[int] | None = None,
     on_frame: Callable[[int], None] | None = None,
+    stop: threading.Event | None = None,
+    mouth: list[list[float]] | None = None,
 ) -> dict:
     """Render frames (or named stills) into `job` and return the measured layout."""
     require(Provider.BLENDER_LOCAL)
@@ -57,6 +65,7 @@ def render(
         "font": str(font),
         "out": str(job.resolve()),
         "stills": stills,
+        "mouth": mouth or [],
     }
     job_file = job / "job.json"
     job_file.write_text(json.dumps(spec))
@@ -85,6 +94,8 @@ def render(
                     break
                 except subprocess.TimeoutExpired:
                     waited += 2
+                    if stop and stop.is_set():
+                        raise RenderStopped(scene.id) from None
                     if on_frame:
                         on_frame(sum(1 for _ in job.glob("f_*.jpg")))
                     if waited > settings.render_timeout_s:
@@ -106,15 +117,15 @@ def check_layout(scene: Scene, layout: dict) -> list[Finding]:
     def block(message: str) -> None:
         found.append(Finding(rule="layout", severity="blocking", message=message, scene_id=scene.id))
 
-    copy_right = max((t["box"][2] for t in layout["texts"] if not t["visual"]), default=0)
+    area = layout["visual_area"]
     for t in layout["texts"]:
         x0, y0, x1, y1 = t["box"]
         if x0 < 0.02 or y0 < 0.02 or x1 > 0.98 or y1 > 0.98:
             block(f"text leaves the safe area: {t['text'][:40]!r}")
         if t["size"] < 0.15:
             block(f"text is too small to read: {t['text'][:40]!r}")
-    if layout["visual_area"][0] < copy_right:
-        block("the visual overlaps the definition text")
-    if min(layout["visual_area"][:2]) < 0 or max(layout["visual_area"][2:]) > 1:
+        if not t["visual"] and x0 < area[2] and x1 > area[0] and y0 < area[3] and y1 > area[1]:
+            block(f"the visual overlaps the text: {t['text'][:40]!r}")
+    if min(area[:2]) < 0 or max(area[2:]) > 1:
         block("the visual leaves the frame")
     return found

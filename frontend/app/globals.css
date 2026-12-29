@@ -1,0 +1,55 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ink: #070a18;
+  --color-panel: #0e1329;
+  --color-raised: #171d3b;
+  --color-line: #28305a;
+  --color-text: #e9ecfb;
+  --color-soft: #a4acd0;
+  --color-violet: #8b6cff;
+  --color-violet-deep: #5b3df0;
+  --color-cyan: #4fd3f5;
+  --color-amber: #ffb35c;
+  --color-rose: #ff8095;
+  --font-sans: var(--font-body), system-ui, sans-serif;
+  --font-display: var(--font-heading), system-ui, sans-serif;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  background: var(--color-ink);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-cyan);
+  outline-offset: 2px;
+}
+
+@utility button {
+  @apply inline-flex min-h-11 cursor-pointer items-center justify-center rounded-md px-4 font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50;
+}
+
+@utility button-main {
+  @apply button bg-violet-deep text-white hover:bg-violet-deep/80;
+}
+
+@utility button-quiet {
+  @apply button border border-line bg-transparent text-text hover:bg-raised;
+}
+
+@utility field {
+  @apply min-h-11 w-full rounded-md border border-line bg-ink px-3 py-2 text-text placeholder:text-soft/70;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

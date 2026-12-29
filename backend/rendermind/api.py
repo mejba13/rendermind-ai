@@ -1,6 +1,7 @@
 """Local control plane. Every route needs the token from .env, and the server binds to 127.0.0.1."""
 
 import asyncio
+import contextlib
 import hashlib
 import hmac
 import json
@@ -323,7 +324,9 @@ class Decision(BaseModel):
 
 @app.post("/api/projects/{project_id}/decisions/new", status_code=201, dependencies=Guard)
 async def decide(project_id: uuid.UUID, body: Decision, request: Request) -> None:
-    await _project(project_id)
+    project = await _project(project_id)
+    if body.kind != "final" and project.stage in {"planning", "storyboarding"}:
+        raise HTTPException(409, "The storyboard pictures are not ready yet")
     async with Session.begin() as db:
         board = await store.latest_storyboard(db, project_id)
         if body.kind == "final":
@@ -348,7 +351,7 @@ async def decide(project_id: uuid.UUID, body: Decision, request: Request) -> Non
             )
         )
     try:
-        await _handle(request, project_id).signal(ProductionWorkflow.decision_made)
+        await _handle(request, project_id).signal(ProductionWorkflow.changed)
     except RPCError:
         await store.log_event(project_id, "control", "Decision saved. Press Continue to resume production")
 
@@ -359,7 +362,9 @@ class VisualEdit(BaseModel):
 
 
 @app.put("/api/projects/{project_id}/scenes/{scene_id}/visual", dependencies=Guard)
-async def edit_visual(project_id: uuid.UUID, scene_id: str, body: VisualEdit) -> dict[str, Any]:
+async def edit_visual(
+    project_id: uuid.UUID, scene_id: str, body: VisualEdit, request: Request
+) -> dict[str, Any]:
     """Save a new storyboard revision. The new hash has no approvals, so old ones stop counting."""
     async with Session() as db:
         row = await store.latest_storyboard(db, project_id)
@@ -380,6 +385,8 @@ async def edit_visual(project_id: uuid.UUID, scene_id: str, body: VisualEdit) ->
         project_id, new.model_dump(mode="json"), new.digest(), kept + checks
     )
     await store.log_event(project_id, "edit", f"{scene_id} changed. Revision {revision} needs approval")
+    with contextlib.suppress(RPCError):
+        await _handle(request, project_id).signal(ProductionWorkflow.changed)
     return {"revision": revision, "digest": new.digest()}
 
 

@@ -64,8 +64,40 @@ def _engine():  # type: ignore[no-untyped-def]
     return Kokoro(str(model), str(voices))
 
 
-def narrate(text: str, wav: Path) -> tuple[list[Cue], float]:
-    """Write a mono WAV padded with lead and tail silence. Returns cues and total seconds."""
+# How the mouth looks for each sound: how far it opens, how wide it is, how round it is.
+_SHAPES = {
+    "mbp": (0.0, 0.3, 0.0),
+    "fv": (0.10, 0.4, 0.0),
+    "wʊuʍ": (0.22, 0.0, 1.0),
+    "oɔOQ": (0.55, 0.0, 0.75),
+    "ɹrʃʒʧʤ": (0.20, 0.1, 0.45),
+    "aɑæAIWʌɐ": (0.85, 0.55, 0.0),
+    "eɛəɜɚᵊY": (0.50, 0.6, 0.0),
+    "iɪj": (0.28, 1.0, 0.0),
+    "θðlnŋtdszkɡghɾT": (0.24, 0.5, 0.0),
+}
+MOUTH = {sound: shape for sounds, shape in _SHAPES.items() for sound in sounds}
+REST = (0.0, 0.6, 0.0)
+
+
+def mouth_track(timings: list) -> list[list[float]]:  # type: ignore[type-arg]
+    """Turn phoneme times into [seconds, open, wide, round] keys. The mouth closes in every pause."""
+    track: list[list[float]] = [[0.0, *REST]]
+    ended = 0.0
+    for t in timings:
+        shape = MOUTH.get(t.phoneme)
+        if shape is None:
+            continue
+        start, end = t.start + LEAD_S, t.end + LEAD_S
+        if start - ended > 0.12:
+            track += [[round(ended + 0.05, 3), *REST], [round(start - 0.05, 3), *REST]]
+        track.append([round((start + end) / 2, 3), *shape])
+        ended = end
+    return sorted([*track, [round(ended + 0.10, 3), *REST]])
+
+
+def narrate(text: str, wav: Path) -> tuple[list[Cue], float, list[list[float]]]:
+    """Write a mono WAV padded with lead and tail silence. Returns cues, total seconds and mouth keys."""
     import soundfile as sf
 
     require(Provider.KOKORO_LOCAL)
@@ -87,4 +119,4 @@ def narrate(text: str, wav: Path) -> tuple[list[Cue], float]:
         position += count
     padded = np.concatenate([np.zeros(int(LEAD_S * rate)), audio, np.zeros(int(TAIL_S * rate))])
     sf.write(wav, padded.astype(np.float32), rate, subtype="PCM_16")
-    return result, len(padded) / rate
+    return result, len(padded) / rate, mouth_track(timings)

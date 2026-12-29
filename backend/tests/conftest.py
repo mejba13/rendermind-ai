@@ -8,6 +8,7 @@ REAL_DATA = Path(__file__).resolve().parents[2] / "data"
 os.environ["RENDERMIND_DB_NAME"] = "rendermind_test"
 os.environ["RENDERMIND_DATA_DIR"] = tempfile.mkdtemp(prefix="rendermind-test-")
 os.environ["RENDERMIND_API_TOKEN"] = "t" * 40
+os.environ["RENDERMIND_HOST_NAME"] = ""
 
 import asyncpg
 import pytest

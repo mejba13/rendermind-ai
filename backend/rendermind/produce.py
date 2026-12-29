@@ -4,6 +4,7 @@ import hashlib
 import json
 import math
 import shutil
+import threading
 import uuid
 from collections.abc import Callable
 from pathlib import Path
@@ -42,6 +43,7 @@ def scene_key(scene: Scene, size: tuple[int, int]) -> str:
             voice.LEAD_S,
             voice.TAIL_S,
             sha256(render.TEMPLATE),
+            sha256(render.PRESENTER) if scene.host else None,
         ],
         sort_keys=True,
     )
@@ -49,7 +51,10 @@ def scene_key(scene: Scene, size: tuple[int, int]) -> str:
 
 
 def produce_scene(
-    scene: Scene, size: tuple[int, int], on_frame: Callable[[int, int], None] | None = None
+    scene: Scene,
+    size: tuple[int, int],
+    on_frame: Callable[[int, int], None] | None = None,
+    stop: threading.Event | None = None,
 ) -> SceneResult:
     key = scene_key(scene, size)
     final = settings.data_dir / "scenes" / key
@@ -59,7 +64,7 @@ def produce_scene(
     work = settings.data_dir / "work" / f"{key}-{uuid.uuid4().hex[:8]}"
     work.mkdir(parents=True)
     try:
-        cues, seconds = voice.narrate(scene.narration, work / "voice.wav")
+        cues, seconds, mouth = voice.narrate(scene.narration, work / "voice.wav")
         frames = math.ceil(seconds * render.FPS)
         layout = render.render(
             scene,
@@ -67,6 +72,8 @@ def produce_scene(
             size,
             work / "render",
             on_frame=(lambda n: on_frame(n, frames)) if on_frame else None,
+            stop=stop,
+            mouth=mouth,
         )
         media.encode_scene(work / "render", frames, work / "video.mp4")
         info = media.probe(work / "video.mp4")["streams"][0]

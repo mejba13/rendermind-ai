@@ -40,7 +40,7 @@ class World:
             return 1
 
         @activity.defn(name="render_stills")
-        async def render_stills(pid: str, revision: int) -> None: ...
+        async def render_stills(pid: str) -> None: ...
 
         @activity.defn(name="approved_revision")
         async def approved_revision(pid: str) -> int | None:
@@ -101,15 +101,15 @@ async def test_waits_for_people_at_both_gates(setup):
     async with worker():
         run = await start()
         await world.reach("awaiting_plan_approval")
-        await run.signal(ProductionWorkflow.decision_made)  # a signal alone must not open the gate
+        await run.signal(ProductionWorkflow.changed)  # a signal alone must not open the gate
         await asyncio.sleep(0.5)
         assert world.produced == []
         world.approved = 1
-        await run.signal(ProductionWorkflow.decision_made)
+        await run.signal(ProductionWorkflow.changed)
         await world.reach("awaiting_final_approval")
         assert sorted(world.produced) == ["a", "b", "c", "d"]
         world.final = True
-        await run.signal(ProductionWorkflow.decision_made)
+        await run.signal(ProductionWorkflow.changed)
         assert await run.result() == "digest"
 
 

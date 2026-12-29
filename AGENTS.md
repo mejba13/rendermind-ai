@@ -1,33 +1,22 @@
 # Repository Guidelines
 
-## Project Structure
+`CLAUDE.md` holds the shared rules for every coding agent: commands, architecture, ownership and hard constraints. Read it first. This file adds only what a contributor needs on top.
 
-RenderMind AI is at the scaffold stage. The root contains three items relevant to contributors.
+## Layout
 
-- `main.py` is a PyCharm sample script. It contains the only Python code and currently prints a greeting.
-- `RenderMind_AI_PRD_v1.0.docx` describes the planned product. Consult it before implementing a feature and reference the relevant section in your pull request.
-- `.idea/` contains PyCharm settings. Keep personal workspace changes out of pull requests.
+- `backend/rendermind/` is the Python package. Tests are in `backend/tests/`.
+- `frontend/` is the Next.js studio. Read `frontend/AGENTS.md` before changing it.
+- `scripts/` sets up and runs everything. `docs/` holds status, architecture, security and decisions.
+- `data/` and `.env` stay out of Git.
 
-No test or asset directories exist yet. Add `tests/` alongside `main.py` when introducing the first tests.
+## Style
 
-## Development and Verification
+Python 3.12, typed, formatted by `ruff format`. TypeScript is strict. Comment only what the code cannot say.
 
-Run these commands from the project root with Python 3. The sample uses only the standard library and requires no build step.
+## Tests
 
-- `python3 main.py` runs the sample. Expect `Hi, PyCharm` until the entry point changes.
-- `python3 -m py_compile main.py` checks syntax without running the script.
-- `python3 -m unittest discover -s tests` runs the proposed test suite once `tests/` exists.
+Use `pytest`. Name tests after the behaviour they prove. Replace agents and media in tests, but keep the database, Temporal and Blender real.
 
-## Python Style and Naming
+## Commits
 
-Follow PEP 8 with four spaces per indentation level. Use `snake_case` for modules, functions, and variables, and `PascalCase` for classes. Add type hints to new functions. Keep startup code under the `if __name__ == '__main__':` guard so tests can import modules without triggering execution. No formatter or linter is configured.
-
-## Testing Guidelines
-
-Use standard-library `unittest` for initial tests. Name files `test_<module>.py` and methods `test_<behavior>`. Cover expected behavior and relevant failure cases. No coverage threshold is configured.
-
-## Commits and Pull Requests
-
-This workspace has no Git history. Use concise, imperative Conventional Commits such as `feat: validate render inputs`. Review the diff for secrets and unrelated IDE changes before committing.
-
-Describe the behavior change, link any related issue, and list verification commands and results. Include screenshots for visible UI changes.
+Use Conventional Commits. Check the diff for secrets. Do not push unless the owner says so. List the commands you ran, and add screenshots for interface changes.

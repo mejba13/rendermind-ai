@@ -14,6 +14,10 @@ class Settings(BaseSettings):
     blender_path: Path = Path("/Applications/Blender.app/Contents/MacOS/Blender")
     voice: str = "af_heart"
     voice_speed: float = 0.95
+    # Who teaches on screen. Leave the name empty for a lesson without a host.
+    host_name: str = ""
+    host_role: str = ""
+    host_spoken: str = ""  # how the voice should say the name, when it differs
     render_samples: int = 16
     render_timeout_s: int = 3600
     agent_timeout_s: int = 300

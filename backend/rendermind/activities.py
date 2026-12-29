@@ -2,8 +2,8 @@
 
 import asyncio
 import contextlib
+import threading
 import uuid
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from sqlalchemy import select
@@ -14,7 +14,7 @@ from . import planner, produce, render, sources, store
 from .agents import AgentOutputInvalid, AgentUnavailable, Attempt
 from .config import settings
 from .db import Export, Project, SceneRender, Session, StoryboardRow
-from .schemas import Scene, Storyboard
+from .schemas import Host, Scene, Storyboard
 
 
 async def _heartbeat() -> None:
@@ -25,10 +25,13 @@ async def _heartbeat() -> None:
 
 @contextlib.asynccontextmanager
 async def _alive():  # type: ignore[no-untyped-def]
+    """Heartbeat while a thread works, and tell that thread to stop when the activity is cancelled."""
+    stop = threading.Event()
     task = asyncio.create_task(_heartbeat())
     try:
-        yield
+        yield stop
     finally:
+        stop.set()
         task.cancel()
 
 
@@ -97,7 +100,11 @@ async def save_storyboard(project_id: str, plans: list[dict]) -> int:
     project, digest, cards = await _source_cards(pid)
     scenes = {s["id"]: Scene.model_validate(s) for p in plans for s in p["scenes"]}
     visuals = {c.number: scenes[f"card-{c.number:03}"].visual for c in cards}
-    board = planner.build_storyboard(project.title, digest, cards, visuals)
+    explanations = {c.number: scenes[f"card-{c.number:03}"].explanation for c in cards}
+    host = Host(name=settings.host_name, role=settings.host_role) if settings.host_name else None
+    board = planner.build_storyboard(
+        project.title, digest, cards, visuals, explanations, host, settings.host_spoken
+    )
     findings = [f for p in plans for f in p["findings"]]
     findings += [f.model_dump(mode="json") for f in planner.check_storyboard(board, cards)]
     return await store.add_storyboard(pid, board.model_dump(mode="json"), board.digest(), findings)
@@ -117,13 +124,13 @@ def still_path(scene: Scene) -> Path:
     return settings.data_dir / "stills" / f"{produce.scene_key(scene, (960, 540))}.jpg"
 
 
-def _make_still(scene: Scene) -> None:
+def _make_still(scene: Scene, stop: threading.Event) -> None:
     target = still_path(scene)
-    if target.exists():
+    if target.exists() or stop.is_set():
         return
     job = settings.data_dir / "work" / f"still-{uuid.uuid4().hex}"
     try:
-        render.render(scene, 300, (960, 540), job, stills=[285])
+        render.render(scene, 300, (960, 540), job, stills=[285], stop=stop)
         target.parent.mkdir(parents=True, exist_ok=True)
         next(job.glob("still_*.jpg")).replace(target)
     finally:
@@ -131,13 +138,23 @@ def _make_still(scene: Scene) -> None:
 
 
 @activity.defn
-async def render_stills(project_id: str, revision: int) -> None:
+async def render_stills(project_id: str) -> None:
+    """Draw every missing picture of the newest storyboard."""
     pid = uuid.UUID(project_id)
-    board = await _board(pid, revision)
-    async with _alive():
-        loop = asyncio.get_running_loop()
-        with ThreadPoolExecutor(3) as pool:
-            await asyncio.gather(*(loop.run_in_executor(pool, _make_still, s) for s in board.scenes))
+    async with Session() as db:
+        row = await store.latest_storyboard(db, pid)
+    if row is None:
+        raise ApplicationError("no storyboard to draw", non_retryable=True)
+    board = Storyboard.model_validate(row.content)
+    slots = asyncio.Semaphore(3)
+
+    async def one(scene: Scene, stop: threading.Event) -> None:
+        async with slots:
+            await asyncio.to_thread(_make_still, scene, stop)
+
+    async with _alive() as stop:
+        await asyncio.gather(*(one(s, stop) for s in board.scenes))
+    await store.log_event(pid, "stills", f"Storyboard pictures for version {row.revision} are ready")
 
 
 @activity.defn
@@ -168,8 +185,8 @@ async def produce_scene(project_id: str, revision: int, scene_id: str) -> float:
         ).result(10)
 
     try:
-        async with _alive():
-            result = await asyncio.to_thread(produce.produce_scene, scene, render.MASTER, on_frame)
+        async with _alive() as stop:
+            result = await asyncio.to_thread(produce.produce_scene, scene, render.MASTER, on_frame, stop)
     except Exception as exc:
         await store.scene_progress(pid, revision, scene_id, "failed")
         await store.log_event(pid, "failure", f"{scene_id}: {exc}")

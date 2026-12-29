@@ -9,7 +9,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from .config import settings
+from .config import ROOT, settings
 from .policy import Provider, child_env, require
 
 
@@ -92,6 +92,29 @@ def ask_claude(prompt: str, schema: dict[str, Any]) -> Attempt:
     )
 
 
+# Source text is untrusted, so the checker gets no tools: no shell, web, apps, plugins or personal config.
+_CODEX_OFF = (
+    "shell_tool", "unified_exec", "apps", "plugins", "browser_use", "browser_use_external", "computer_use",
+    "in_app_browser", "image_generation", "view_image", "multi_agent", "hooks", "skill_search",
+)  # fmt: skip
+CODEX_FLAGS = [
+    *("--ignore-user-config", "--ignore-rules", "--ephemeral", "--skip-git-repo-check", "-s", "read-only"),
+    *("-c", 'web_search="disabled"'),
+    *(part for name in _CODEX_OFF for part in ("--disable", name)),
+]
+
+
+def codex_profile() -> str:
+    """Second layer: even if a tool came back, the process cannot read personal or project files."""
+    home = Path.home()
+    return (
+        "(version 1)(allow default)"
+        f"(deny file-read-data (subpath {json.dumps(str(home))}) (subpath {json.dumps(str(ROOT))}))"
+        f"(allow file-read-data (subpath {json.dumps(str(home / '.codex'))})"
+        f" (subpath {json.dumps(str(home / 'Library' / 'Keychains'))}))"
+    )
+
+
 def ask_codex(prompt: str, schema: dict[str, Any]) -> Attempt:
     require(Provider.CODEX_CLI)
     started = time.monotonic()
@@ -103,18 +126,8 @@ def ask_codex(prompt: str, schema: dict[str, Any]) -> Attempt:
         schema_file.write_text(json.dumps(schema))
         result = _run(
             [
-                "codex",
-                "exec",
-                "--skip-git-repo-check",
-                "--ephemeral",
-                "-s",
-                "read-only",
-                "--json",
-                "--output-schema",
-                str(schema_file),
-                "-o",
-                str(answer),
-                "-",
+                *("/usr/bin/sandbox-exec", "-p", codex_profile(), "codex", "exec", *CODEX_FLAGS, "--json"),
+                *("--output-schema", str(schema_file), "-o", str(answer), "-"),
             ],
             prompt,
             cwd,

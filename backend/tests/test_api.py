@@ -136,3 +136,11 @@ async def test_final_approval_needs_the_exact_clean_file(client, project, tmp_pa
 async def test_only_bundle_files_can_be_downloaded(client, project):
     for name in ("..%2F..%2F.env", "job.json"):
         assert (await client.get(f"/api/projects/{project}/files/{name}")).status_code == 404
+
+
+async def test_plan_cannot_be_approved_before_its_pictures_exist(client, project):
+    digest = (await client.get(f"/api/projects/{project}")).json()["storyboard"]["digest"]
+    await store.set_stage(project, "storyboarding", "drawing")
+    assert await decide(client, project, "storyboard", digest) == 409
+    await store.set_stage(project, "awaiting_plan_approval", "ready")
+    assert await decide(client, project, "storyboard", digest) == 201

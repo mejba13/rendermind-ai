@@ -18,7 +18,7 @@ Definitions: supplementary content written by Claude at the product owner's requ
 ## Chapter 2: Data
 
 10. **Structured Data** — Data organised in a fixed format, such as rows and columns, which makes it easy to search and analyse.
-11. **Unstructured Data** — Data without a predefined format, such as free text, images, audio and video.
+11. **Unstructured Data** — Data whose content does not follow a predefined model, such as rows and columns. Free text, images, audio and video are examples.
 12. **Labeled Data** — Data in which each example is paired with the correct answer, such as a photo tagged "cat".
 13. **Unlabeled Data** — Raw data with no answers attached. It is usually more plentiful and cheaper to collect than labeled data.
 14. **Manual Labeling** — People adding the correct tags or answers to data by hand. It can be accurate, but it is slow and costly.
@@ -38,7 +38,7 @@ Definitions: supplementary content written by Claude at the product owner's requ
 22. **Input Layer** — The first layer of a neural network. It receives the raw data, such as the pixel values of an image.
 23. **Hidden Layers** — The layers between input and output. They transform the data step by step into useful features.
 24. **Output Layer** — The final layer of a neural network. It produces the result, such as a probability for each class.
-25. **Neurons (Nodes)** — The basic units of a neural network. Each one combines its inputs into a weighted sum, adds a bias and applies an activation function.
+25. **Neurons (Nodes)** — The basic units of a neural network. A typical one combines its inputs into a weighted sum, adds a bias and applies an activation function.
 26. **Activation** — The output value of a neuron after its activation function is applied. Non-linear activation functions let a network learn complex patterns.
 27. **Weights and Biases** — The numbers a network adjusts during training. Weights set how strongly each input counts, and biases shift the result.
 
@@ -63,19 +63,19 @@ Definitions: supplementary content written by Claude at the product owner's requ
 41. **Neural Networks in NLP** — The use of neural networks to learn language patterns directly from text, which reduced the need for hand-designed features.
 42. **Masked Language Models** — Models trained to fill in hidden words using the context on both sides. BERT is a well-known example.
 43. **Autoregressive Models** — Models that generate a sequence one token at a time, each predicted from the tokens before it. GPT models work this way.
-44. **LLM Scalability** — The tendency of language models to improve predictably as model size, data and computing power grow, along with the rising cost of that growth.
+44. **LLM Scalability** — How well language models can grow. More parameters, data and computing power tend to improve average performance, but they also raise the cost.
 45. **N-Gram Models** — Simple language models that predict the next word from only the previous few words, using counts from text.
 46. **Recurrent Neural Networks (RNNs)** — Networks that read a sequence one step at a time and carry a hidden state forward as memory. They struggle with long sequences.
 47. **Long Short-Term Memory (LSTM)** — A type of RNN with gates that control what to keep, forget and output, so it remembers information over longer spans.
 48. **Transformers** — A neural network architecture introduced in 2017 that relies on attention and processes the tokens of a sequence in parallel during training. It underlies most modern LLMs.
-49. **Attention Mechanism** — A method that lets a model weigh how relevant every other token is when it processes each token.
+49. **Attention Mechanism** — A method that lets a model decide how much weight to give each token it can see while it processes a token.
 
 ## Chapter 7: Building and using models
 
 50. **Model Design** — Choosing the architecture, size and training settings of a model to suit its task and budget.
 51. **Dataset Engineering** — Collecting, cleaning, filtering and organising the data used to train or adapt a model.
 52. **Pretraining** — The first, large-scale training stage, in which a model learns general patterns from huge amounts of mostly unlabeled data.
-53. **Post-Training** — Further training after pretraining, such as instruction tuning and learning from human feedback, that makes a model more helpful and safe.
+53. **Post-Training** — Further training after pretraining, such as instruction tuning and learning from human feedback, that aims to make a model more helpful and safe.
 54. **Final Testing** — Evaluating the finished model on data it has not seen, to check quality, safety and reliability before release.
 55. **Prompt Engineering** — Designing the instructions, context and examples given to a model to get better results, without changing the model itself.
 56. **Retrieval-Augmented Generation (RAG)** — Retrieving relevant documents first and adding them to the prompt, so the model can base its answer on that information.
@@ -86,7 +86,7 @@ Definitions: supplementary content written by Claude at the product owner's requ
 ## Chapter 8: Limits and memory
 
 60. **Hallucinations** — Outputs that sound confident and plausible but are false or unsupported.
-61. **Inconsistencies** — Different or contradictory answers from a model to the same or similar questions.
+61. **Inconsistencies** — Conflicting answers from a model to the same question, or to questions that mean the same thing.
 62. **Mitigation Strategies** — Methods that reduce model errors, such as grounding answers in sources, clearer prompts, automated checks and human review. They lower the risk but do not remove it.
 63. **Data Scarcity** — A shortage of enough high-quality data to train or evaluate a model well, for example in rare languages.
 64. **API (Application Programming Interface)** — A defined way for one program to request data or services from another.

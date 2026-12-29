@@ -13,3 +13,4 @@ node_modules/
 .ruff_cache/
 .mypy_cache/
 ~$*
+.playwright-mcp/

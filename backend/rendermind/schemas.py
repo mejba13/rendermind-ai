@@ -170,6 +170,13 @@ class Card(Artifact):
     evidence: Evidence
 
 
+class Host(Artifact):
+    """The lecturer on screen. Part of every scene, so a change needs a new approval."""
+
+    name: str = Field(min_length=2, max_length=40)
+    role: str = Field(min_length=2, max_length=40)
+
+
 class Scene(Artifact):
     schema_version: int = SCHEMA_VERSION
     id: str = Field(pattern=r"^[a-z0-9-]{1,40}$")
@@ -179,8 +186,10 @@ class Scene(Artifact):
     title: str
     body: str
     narration: str
+    explanation: str = ""  # written by an agent, so a person must approve it
     visual: Visual
     evidence: list[Evidence]
+    host: Host | None = None
 
 
 class Storyboard(Artifact):

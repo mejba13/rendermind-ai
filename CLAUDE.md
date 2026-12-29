@@ -2,9 +2,20 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## Status: pre-implementation
+## Status
 
-RenderMind AI is a planned local-first, multi-agent system that turns tutorials and lectures into source-accurate cinematic educational videos. Nothing is built yet: `main.py` is the unmodified PyCharm sample, and there is no dependency manifest, build, lint or test setup. When tooling lands, replace this paragraph with the real commands, including how to run a single test.
+Phase 0 is complete and the core MVP pipeline works. `docs/STATUS.md` lists every requirement and its real state; keep it honest when you change something.
+
+```bash
+scripts/setup.sh                                                  # first run
+scripts/dev.sh                                                    # API, worker, studio
+cd backend && uv run pytest -q                                    # all tests (needs docker compose up)
+cd backend && uv run pytest -q tests/test_api.py::test_upload_rules
+cd backend && uv run ruff check rendermind tests
+cd frontend && npm run typecheck && npm run lint && npm run build
+```
+
+`docs/ARCHITECTURE.md` explains the modules. `docs/adr/README.md` records decisions. `main.py` is an unused PyCharm sample.
 
 ## Source of truth
 
@@ -16,7 +27,7 @@ textutil -convert txt -output <scratch-path>/prd.txt RenderMind_AI_PRD_v1.0.docx
 
 The PRD is a proposed draft, not an approved spec. These points are still open, so ask instead of assuming: lesson duration, supported input formats, pilot hardware, renderer (Cycles or Eevee), default voice and TTS license, retention, and hosting.
 
-## Planned architecture (not built)
+## Target architecture (Redis, pgvector search and Three.js are not built)
 
 ```
 Next.js UI → FastAPI control plane → Temporal workflows
