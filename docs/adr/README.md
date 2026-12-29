@@ -2,9 +2,9 @@
 
 Each one can be reversed. The PRD leaves these points open, so they are defaults, not approvals.
 
-1. **Eevee renders the video.** Two workers took 0.36 s per 4K frame on the M3 Pro, voice and encoding included. Cycles is available but was not benchmarked.
+1. **Eevee renders the video.** Two workers took 0.36 s per 4K frame on the M3 Pro, voice and encoding included. A scene with the class host takes about 1 s per 4K frame with one worker. Cycles is available but was not benchmarked.
 2. **Agents fill a visual schema; they do not write Blender scripts.** This removes the risk of running generated code and keeps the style consistent. The cost is that a new kind of picture needs a new template function.
-3. **Kokoro `af_heart` is the voice.** The weights are Apache 2.0. The phonemizer it uses is GPL 3.0, which needs a licence review before selling this as a product.
+3. **Kokoro is the voice.** The class host uses `am_michael`. The weights are Apache 2.0. The phonemizer it uses is GPL 3.0, which needs a licence review before selling this as a product.
 4. **Captions are a separate track plus SRT and VTT files.** They are not burned into the picture.
 5. **Codex checks what Claude plans.** Two providers make the check independent.
 6. **CLI use is for the owner on their own Mac.** Anthropic's terms do not allow routing other people's requests through a personal plan. A hosted product needs a different provider design.

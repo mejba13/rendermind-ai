@@ -8,12 +8,15 @@ import random
 
 import bpy
 import numpy as np
-from mathutils import Vector
+from mathutils import Vector, noise
+from mathutils.bvhtree import BVHTree
 
 MOUTH_Z, MOUTH_W = -0.47, 0.27
 EYE = (0.315, -0.665, 0.10)
 
-SKIN, HAIR = (0.50, 0.255, 0.150), (0.012, 0.009, 0.008)
+HAIRS = 20000
+SKIN, HAIR = (0.50, 0.262, 0.160), (0.010, 0.0075, 0.006)
+IRIS_R = 0.074
 
 
 def _mat(name, color, rough=0.5, metal=0.0, glow=0.0, coat=0.0, alpha=1.0):
@@ -30,6 +33,158 @@ def _mat(name, color, rough=0.5, metal=0.0, glow=0.0, coat=0.0, alpha=1.0):
         b.inputs["Alpha"].default_value = alpha
         m.surface_render_method = "BLENDED"
     return m
+
+
+def _nodes(m):
+    t = m.node_tree
+    return t, t.nodes["Principled BSDF"]
+
+
+def _skin(name, tone=False, lip=False):
+    """Skin with pores, uneven colour and light that scatters below the surface."""
+    m = _mat(name, SKIN, 0.47)
+    t, b = _nodes(m)
+    n, link = t.nodes, t.links.new
+    if tone:
+        place = n.new("ShaderNodeAttribute")
+        place.attribute_name = "rest"
+        where = place.outputs["Vector"]
+    else:
+        where = n.new("ShaderNodeTexCoord").outputs["Object"]
+    blotch, pore, fine = (n.new("ShaderNodeTexNoise") for _ in range(3))
+    for node, scale, detail in ((blotch, 5.5, 4), (pore, 62, 3), (fine, 165, 2)):
+        node.inputs["Scale"].default_value, node.inputs["Detail"].default_value = scale, detail
+        link(where, node.inputs["Vector"])
+    mix = n.new("ShaderNodeMix")
+    mix.data_type, mix.blend_type = "RGBA", "OVERLAY"
+    mix.inputs["Factor"].default_value = 0.22
+    if tone:
+        colour = n.new("ShaderNodeAttribute")
+        colour.attribute_name = "tone"
+        link(colour.outputs["Color"], mix.inputs["A"])
+    else:
+        mix.inputs["A"].default_value = (*SKIN, 1)
+    link(blotch.outputs["Color"], mix.inputs["B"])
+    link(mix.outputs["Result"], b.inputs["Base Color"])
+    bump1, bump2 = n.new("ShaderNodeBump"), n.new("ShaderNodeBump")
+    bump1.inputs["Strength"].default_value, bump1.inputs["Distance"].default_value = 0.30, 0.014
+    bump2.inputs["Strength"].default_value, bump2.inputs["Distance"].default_value = 0.22, 0.007
+    link(pore.outputs["Fac"], bump1.inputs["Height"])
+    link(fine.outputs["Fac"], bump2.inputs["Height"])
+    link(bump1.outputs["Normal"], bump2.inputs["Normal"])
+    link(bump2.outputs["Normal"], b.inputs["Normal"])
+    rough = n.new("ShaderNodeMapRange")
+    rough.inputs["To Min"].default_value, rough.inputs["To Max"].default_value = (
+        (0.24, 0.42) if lip else (0.38, 0.60)
+    )
+    link(pore.outputs["Fac"], rough.inputs["Value"])
+    link(rough.outputs["Result"], b.inputs["Roughness"])
+    b.inputs["Subsurface Weight"].default_value = 0.16
+    b.inputs["Subsurface Radius"].default_value = (0.10, 0.035, 0.018)
+    b.inputs["Subsurface Scale"].default_value = 0.5
+    return m
+
+
+def _iris():
+    m = _mat("iris", (0.1, 0.04, 0.01), 0.18, coat=1.0)
+    t, b = _nodes(m)
+    n, link = t.nodes, t.links.new
+    place, flat, size, ramp = (
+        n.new("ShaderNodeTexCoord"),
+        n.new("ShaderNodeVectorMath"),
+        n.new("ShaderNodeVectorMath"),
+        n.new("ShaderNodeValToRGB"),
+    )
+    flat.operation, flat.inputs[1].default_value = "MULTIPLY", (1 / IRIS_R, 0, 1 / IRIS_R)
+    size.operation = "LENGTH"
+    link(place.outputs["Object"], flat.inputs[0])
+    link(flat.outputs[0], size.inputs[0])
+    link(size.outputs["Value"], ramp.inputs["Fac"])
+    stops = (
+        (0.0, (0, 0, 0)),
+        (0.40, (0.001, 0.001, 0.001)),
+        (0.46, (0.20, 0.085, 0.022)),
+        (0.72, (0.095, 0.036, 0.011)),
+        (0.93, (0.012, 0.005, 0.003)),
+    )
+    ramp.color_ramp.elements.remove(ramp.color_ramp.elements[1])
+    for i, (at, c) in enumerate(stops):
+        e = ramp.color_ramp.elements[0] if i == 0 else ramp.color_ramp.elements.new(at)
+        e.position, e.color = at, (*c, 1)
+    link(ramp.outputs["Color"], b.inputs["Base Color"])
+    return m
+
+
+def _cloth(name, color):
+    m = _mat(name, color, 0.92)
+    t, b = _nodes(m)
+    n, link = t.nodes, t.links.new
+    where = n.new("ShaderNodeTexCoord")
+    knit, bump = n.new("ShaderNodeTexNoise"), n.new("ShaderNodeBump")
+    knit.inputs["Scale"].default_value, knit.inputs["Detail"].default_value = 95, 3
+    bump.inputs["Strength"].default_value, bump.inputs["Distance"].default_value = 0.22, 0.008
+    link(where.outputs["Object"], knit.inputs["Vector"])
+    link(knit.outputs["Fac"], bump.inputs["Height"])
+    link(bump.outputs["Normal"], b.inputs["Normal"])
+    b.inputs["Sheen Weight"].default_value = 0.25
+    b.inputs["Specular IOR Level"].default_value = 0.25
+    return m
+
+
+def _hairs(name, points, radius, mat):
+    """Real strands. `points` is strands x steps x 3 and `radius` is per step."""
+    count, steps = points.shape[:2]
+    data = bpy.data.hair_curves.new(name)
+    data.add_curves([steps] * count)
+    data.points.foreach_set("position", points.reshape(-1).astype(np.float32))
+    data.points.foreach_set("radius", np.tile(radius, count).astype(np.float32))
+    data.materials.append(mat)
+    o = bpy.data.objects.new(name, data)
+    bpy.context.scene.collection.objects.link(o)
+    return o
+
+
+def _tree(o):
+    me = o.data
+    return BVHTree.FromPolygons([v.co for v in me.vertices], [p.vertices for p in me.polygons])
+
+
+def _comb(tree, roots, ways, lengths, lifts, steps):
+    """Grow strands that follow a surface, like combed hair."""
+    out = np.zeros((len(roots), steps, 3))
+    for i, (root, way, length, lift) in enumerate(zip(roots, ways, lengths, lifts, strict=True)):
+        at, way = Vector(root), Vector(way)
+        out[i, 0] = root
+        for k in range(1, steps):
+            f = k / (steps - 1)
+            near, normal, _, _ = tree.find_nearest(at + way * (length / (steps - 1)))
+            if normal.dot(near) < 0:
+                normal = -normal
+            at = near
+            out[i, k] = near + normal * lift * math.sin(min(1, f * 1.4) * math.pi / 2)
+            way = (way - normal * way.dot(normal)).normalized()
+    return out
+
+
+def _melt(objs, voxel, rounds):
+    """Join parts into one smooth surface."""
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in objs:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = objs[0]
+    bpy.ops.object.convert(target="MESH")
+    bpy.context.view_layer.objects.active = bpy.context.selected_objects[0]
+    bpy.ops.object.join()
+    o = bpy.context.object
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    melt = o.modifiers.new("melt", "REMESH")
+    melt.mode, melt.voxel_size, melt.use_smooth_shade = "VOXEL", voxel, True
+    soft = o.modifiers.new("soft", "SMOOTH")
+    soft.factor, soft.iterations = 0.6, rounds
+    baked = bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+    o.modifiers.clear()
+    o.data = baked
+    return o
 
 
 def _step(a, b, x):
@@ -112,6 +267,9 @@ def _sculpt(d, lips=True):
     push += (0.04 + 0.19 * _step(0.25, -0.17, pz)) * ridge * np.exp(-((px / (0.07 + 0.03 * ridge)) ** 2))
     push += 0.075 * _bump(px, pz, 0, -0.17, 0.105, 0.085)
     push += 0.060 * _bump(ax, pz, 0.108, -0.200, 0.052, 0.052)
+    push -= 0.040 * _bump(ax, pz, 0.052, -0.262, 0.026, 0.018)  # nostrils
+    push += 0.018 * _bump(ax, pz, 0.31, 0.235, 0.17, 0.030)  # fold above the eye
+    push -= 0.014 * _bump(ax - 0.10 * (-0.25 - pz), pz, 0.215, -0.33, 0.028, 0.13)  # smile line
     if lips:
         w = np.clip(1 - (ax / (MOUTH_W + 0.02)) ** 2, 0, 1) ** 0.6
         push += 0.040 * w * np.exp(-(((pz - MOUTH_Z - 0.045) / 0.034) ** 2))
@@ -185,6 +343,7 @@ def _head(mats):
     fm[(lipz < np.sqrt(np.clip(1 - (ax / (MOUTH_W + 0.01)) ** 2, 0, 1))) & (p[..., 1] < 0)] = 1
     fm[(r_index > first + 1) & (r_index < first + count - 3) & (ax < MOUTH_W * 0.97) & (d[..., 1] < 0)] = 2
     o = _grid(p, rows, cols, "head", mats, face_mat=fm)
+    _paint(o, p, d)
     o.shape_key_add(name="Basis")
     for name, shape in (("open", opened), ("smile", smile), ("pucker", pucker)):
         key = o.shape_key_add(name=name)
@@ -192,7 +351,35 @@ def _head(mats):
     return o
 
 
-def _hair(mat):
+def _paint(o, p, d):
+    """Colour per point: warm cheeks and nose, a light beard shadow, darker nostrils and lips."""
+    x, z = p[..., 0], p[..., 2]
+    ax, front = np.abs(x), _step(0.0, 0.4, -d[..., 1])
+    c = np.broadcast_to(np.array(SKIN), (*x.shape, 3)).copy()
+
+    def tint(mask, colour):
+        c[:] = c * (1 - mask[..., None]) + c * np.array(colour) * mask[..., None]
+
+    warm = 0.55 * _bump(ax, z, 0.40, -0.16, 0.18, 0.15) + 0.6 * _bump(x, z, 0, -0.17, 0.13, 0.10)
+    tint(np.clip(warm * front, 0, 1), (1.18, 0.86, 0.82))
+    beard = _step(-0.26, -0.46, z - 0.35 * np.clip(ax - 0.35, 0, 1)) * _step(-0.25, 0.05, -d[..., 1])
+    beard = np.maximum(beard, 0.8 * _bump(x, z, 0, -0.355, 0.21, 0.045) * front)
+    tint(0.42 * beard, (0.66, 0.70, 0.78))
+    tint(0.35 * _bump(ax, z, 0.30, -0.06, 0.15, 0.045) * front, (0.80, 0.74, 0.76))
+    tint(np.clip(_bump(ax, z, 0.052, -0.268, 0.030, 0.018) * front, 0, 1), (0.16, 0.10, 0.09))
+    wide = np.sqrt(np.clip(1 - (ax / (MOUTH_W + 0.01)) ** 2, 0, 1)) + 1e-6
+    lip = np.where(z > MOUTH_Z, (z - MOUTH_Z) / 0.066, (MOUTH_Z - z) / 0.088) / wide
+    tint(_step(1.12, 0.80, lip) * (ax < MOUTH_W + 0.01) * front, (0.80, 0.52, 0.55))
+    me = o.data
+    tone = me.color_attributes.new("tone", "FLOAT_COLOR", "POINT")
+    tone.data.foreach_set(
+        "color", np.concatenate([c, np.ones((*x.shape, 1))], -1).reshape(-1).astype(np.float32)
+    )
+    rest = me.attributes.new("rest", "FLOAT_VECTOR", "POINT")
+    rest.data.foreach_set("vector", p.reshape(-1).astype(np.float32))
+
+
+def _hair(mat, strand):
     rows, cols = 150, 420
     t = np.linspace(0.015, math.pi * 0.86, rows)
     a = np.linspace(-math.pi, math.pi, cols, endpoint=False)
@@ -225,8 +412,82 @@ def _hair(mat):
     )
     volume = volume + (0.002 + 0.006 * top) * strands + 0.034 * locks * top
     n = d / np.linalg.norm(d, axis=-1, keepdims=True)
-    q = p + n * (volume * grow - 0.10 * (1 - grow))[..., None]
-    return _grid(q, rows, cols, "hair", [mat])
+    guide = _grid(p + n * (volume * grow - 0.02 * (1 - grow))[..., None], rows, cols, "guide", [mat])
+    tree = _tree(guide)
+    bpy.data.objects.remove(guide)
+    under = _step(-0.01, 0.07, z - line)
+    base = _grid(
+        p + n * (np.maximum(volume - 0.030, 0.012) * under - 0.10 * (1 - under))[..., None],
+        rows,
+        cols,
+        "hair",
+        [mat],
+    )
+
+    rng = np.random.default_rng(7)
+    area = np.sin(t)[:, None].repeat(cols, 1)
+    chance = area * _step(-0.015, 0.05, z - line) * np.where(z > 0.45, 1.0, 0.75)
+    pick = rng.choice(rows * cols, HAIRS, p=(chance / chance.sum()).reshape(-1))
+    root = (p + n * (volume * grow)[..., None] * 0.80).reshape(-1, 3)[pick] + rng.normal(0, 0.006, (HAIRS, 3))
+    rx, ry, rz, up = root[:, 0], root[:, 1], root[:, 2], top.reshape(-1)[pick]
+    # The top is swept up and across from the parting. The sides are short and lie back.
+    wave = 0.55 * np.sin(rx * 9 + 2.1 * np.sin(ry * 5)) + 0.35 * np.sin(ry * 13 + rx * 6)
+    over = np.stack([np.where(rx > 0.34, 0.75, -0.80) + 0.30 * wave, 0.75 + 0.35 * wave, 0.25 + 0 * rx], -1)
+    back = np.stack([0 * rx, 0.55 + 0 * rx, -0.75 + 0 * rx], -1)
+    way = over * up[:, None] + back * (1 - up[:, None]) + rng.normal(0, 0.09, (HAIRS, 3))
+    fade = _step(-0.15, 0.55, rz)
+    length = (0.030 + 0.075 * fade) * (1 - up) + up * rng.uniform(0.26, 0.46, HAIRS)
+    lift = (
+        0.006
+        + 0.012 * rng.random(HAIRS)
+        + up
+        * (
+            0.016 * rng.random(HAIRS)
+            + 0.045 * np.clip(wave, 0, 1)
+            + 0.05 * _step(-0.25, -0.62, ry)
+            + 0.02 * (rng.random(HAIRS) > 0.99)
+        )
+    )
+    steps = 7
+    lines = _comb(tree, root, way / np.linalg.norm(way, axis=-1, keepdims=True), length, lift, steps)
+    return [base, _hairs("strands", lines, 0.0060 * np.linspace(1, 0.30, steps) ** 0.7, strand)]
+
+
+def _brows(head, strand):
+    """Eyebrow hairs, laid on the face."""
+    tree, rng, count = _tree(head), np.random.default_rng(3), 620
+    roots, ways, lengths = [], [], []
+    for side in (-1, 1):
+        for _ in range(count):
+            f = rng.random() ** 0.9
+            x = 0.12 + 0.40 * f
+            z = (
+                0.352
+                + 0.062 * math.sin(min(1, f * 1.45) * math.pi / 2)
+                - 0.085 * max(0, f - 0.62) ** 1.1 * 2.6
+            )
+            thick = 0.030 * (1 - 0.72 * f**2)
+            roots.append(
+                tuple(tree.find_nearest(Vector((side * x, -0.85, z + rng.uniform(-thick, thick))))[0])
+            )
+            tilt = 1.0 - 1.35 * f + rng.normal(0, 0.16)
+            ways.append(Vector((side * 1.0, 0.1, tilt)).normalized())
+            lengths.append(rng.uniform(0.055, 0.095))
+    lines = _comb(tree, roots, ways, lengths, rng.uniform(0.006, 0.016, 2 * count), 5)
+    return _hairs("brows", lines, 0.0040 * np.linspace(1, 0.2, 5), strand)
+
+
+def _lashes(lid, r, strand):
+    rng, lines = np.random.default_rng(5), []
+    for t in np.linspace(0.30, math.pi - 0.30, 54):
+        a = np.array([math.cos(t), -math.sin(t), 0.0]) * r
+        out = np.array([math.cos(t) * 0.55, -1.0, 0.0])
+        size = rng.uniform(0.022, 0.032) * (0.7 + 0.3 * math.sin(t))
+        lines.append(
+            [a + out * size * k + np.array([0, 0, size * 1.1 * k**2.2]) for k in np.linspace(0, 1, 5)]
+        )
+    o = _hairs("lashes", np.array(lines), 0.0040 * np.linspace(1, 0.3, 5), strand)
+    o.parent = lid
 
 
 def _rounded(cx, cz, w, h, y, bend, n=48, power=3.2):
@@ -244,13 +505,13 @@ def _face_parts(mats):
     parts, lids = [], []
     for side in (-1, 1):
         ex, ey, ez = side * EYE[0], EYE[1] + 0.135, EYE[2]
-        r = 0.158
+        r = 0.150
         parts.append(_sphere("eye", r, (ex, ey, ez), mats["eye"]))
         gaze = Vector((-side * 0.05, -1, -0.02)).normalized()
-        for name, size, off, mat in (("iris", 0.079, 0.905, "iris"), ("pupil", 0.040, 0.965, "pupil")):
-            o = _sphere(name, size, Vector((ex, ey, ez)) + gaze * r * off, mats[mat], (1, 0.30, 1))
-            parts.append(o)
-        parts.append(_sphere("glint", 0.0135, (ex - 0.026, ey - r * 1.075, ez + 0.032), mats["glint"]))
+        parts.append(
+            _sphere("iris", IRIS_R, Vector((ex, ey, ez)) + gaze * r * 0.905, mats["iris"], (1, 0.30, 1))
+        )
+        parts.append(_sphere("glint", 0.0105, (ex - 0.026, ey - r * 1.075, ez + 0.032), mats["glint"]))
         for upper in (True, False):
             t = np.linspace(0, math.pi, 40)
             b = np.linspace(0, math.pi / 2 if upper else math.pi / 2, 18)
@@ -273,17 +534,7 @@ def _face_parts(mats):
             parts.append(lid)
             if upper:
                 lids.append(lid)
-        brow = [
-            (side * bx, by, bz)
-            for bx, by, bz in (
-                (0.13, -0.80, 0.365),
-                (0.25, -0.81, 0.402),
-                (0.39, -0.745, 0.405),
-                (0.53, -0.62, 0.335),
-            )
-        ]
-        o = _curve("brow", brow, 0.033, mats["hair"], taper=[0.8, 1.05, 0.9, 0.3])
-        parts.append(o)
+                _lashes(lid, rad, mats["strand"])
         ear = _sphere("ear", 0.2, (side * 0.755, 0.06, 0.0), mats["skin"], (0.36, 0.72, 1.12))
         ear.rotation_euler = (0.16, side * 0.12, side * -0.38)
         parts.append(ear)
@@ -316,10 +567,22 @@ def _face_parts(mats):
         )
     )
     # Upper teeth sit behind the lip and show only when the mouth opens.
-    t = np.linspace(-1, 1, 40)
-    arc = np.stack([0.225 * t, -0.785 + 0.20 * t**2, np.zeros(40)], -1)
-    teeth = np.stack([arc + np.array([0, 0.012 * k, MOUTH_Z + 0.055 - 0.034 * k]) for k in range(4)])
-    parts.append(_grid(teeth, 4, 40, "teeth", [mats["teeth"]], closed=False))
+    edge = 0.0
+    for wide, tall in ((0.052, 0.074), (0.041, 0.066), (0.040, 0.069), (0.034, 0.058), (0.030, 0.050)):
+        mid, edge = edge + wide / 2, edge + wide + 0.002
+        for side in (-1, 1):
+            bpy.ops.mesh.primitive_cube_add(
+                size=1, location=(side * mid, -0.745 + 2.6 * mid**2, MOUTH_Z + 0.050 - tall / 2)
+            )
+            tooth = bpy.context.object
+            tooth.scale = (wide, 0.045, tall)
+            bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+            tooth.rotation_euler.z = side * math.atan(5.2 * mid)
+            tooth.data.materials.append(mats["teeth"])
+            bevel = tooth.modifiers.new("round", "BEVEL")
+            bevel.width, bevel.segments = 0.014, 4
+            tooth.data.polygons.foreach_set("use_smooth", np.ones(len(tooth.data.polygons), dtype=bool))
+            parts.append(tooth)
     parts.append(_sphere("tongue", 0.13, (0, -0.60, MOUTH_Z - 0.17), mats["lip"], (1.1, 1, 0.42)))
     return parts, lids
 
@@ -340,7 +603,18 @@ def _loft(rings, name, mat, cols=96, power=2.5):
     x = np.sign(c) * np.abs(c) ** (2 / power)
     y = np.sign(s) * np.abs(s) ** (2 / power)
     p = np.stack([np.outer(w, x), cy[:, None] + np.outer(dp, y), zz[:, None].repeat(cols, 1)], -1)
-    return _grid(p, 70, cols, name, [mat])
+    o = _grid(p, 70, cols, name, [mat])
+    # Close both ends, so the part has an inside and can melt into another one.
+    faces = [list(f.vertices) for f in o.data.polygons] + [
+        list(range(cols)),
+        list(range(69 * cols, 70 * cols)),
+    ]
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(p.reshape(-1, 3).tolist(), [], faces)
+    me.materials.append(mat)
+    me.polygons.foreach_set("use_smooth", np.ones(len(me.polygons), dtype=bool))
+    o.data = me
+    return o
 
 
 def _hand(mat):
@@ -367,21 +641,31 @@ def _hand(mat):
             [1.1, 1.1, 0.95, 0.75],
         )
     )
-    bpy.ops.object.select_all(action="DESELECT")
     objs = [_curve("bone", pts, rad, mat, taper=tp) for pts, rad, tp in bones]
     palm = _sphere("palm", 0.21, (0.28, 0, 0.0), mat, (1.12, 0.95, 0.46))
-    for o in [*objs, palm]:
-        o.select_set(True)
-    bpy.context.view_layer.objects.active = palm
-    bpy.ops.object.convert(target="MESH")
-    bpy.ops.object.join()
-    hand = bpy.context.object
-    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
-    melt = hand.modifiers.new("melt", "REMESH")
-    melt.mode, melt.voxel_size, melt.use_smooth_shade = "VOXEL", 0.014, True
-    soft = hand.modifiers.new("soft", "SMOOTH")
-    soft.factor, soft.iterations = 0.6, 9
-    return hand
+    return _melt([palm, *objs], 0.014, 9)
+
+
+def _wrinkle(me):
+    """Cloth folds: tension lines from the armpits, soft creases at the waist and the sleeves."""
+    co, no = np.empty(len(me.vertices) * 3), np.empty(len(me.vertices) * 3)
+    me.vertices.foreach_get("co", co)
+    me.vertices.foreach_get("normal", no)
+    co, no = co.reshape(-1, 3), no.reshape(-1, 3)
+    ax = np.abs(co[:, 0])
+    warp = np.array([noise.noise(Vector((x * 1.6, y * 1.6, z * 1.1))) for x, y, z in co])
+    small = np.array([noise.noise(Vector((x * 3.2 + 9, y * 3.2, z * 2.2))) for x, y, z in co])
+    pull = _step(0.45, 1.05, ax) * _step(-1.75, -2.2, co[:, 2]) * _step(1.45, 1.05, ax)
+    waist = _step(-2.6, -3.5, co[:, 2]) * (ax < 1.2)
+    arm = _step(1.10, 1.30, ax) * _step(-2.0, -2.5, co[:, 2])
+    fold = 0.020 * pull * np.sin(co[:, 2] * 7.0 + ax * 6.0 + warp * 5.5)
+    fold += 0.014 * waist * np.sin(co[:, 2] * 5.5 + co[:, 0] * 1.6 + warp * 6.5)
+    fold += 0.013 * arm * np.sin(co[:, 2] * 11 + co[:, 0] * 4 + warp * 5)
+    fold += 0.004 * small
+    fold *= _step(-1.38, -1.75, co[:, 2])
+    me.vertices.foreach_set("co", (co + no * fold[:, None]).reshape(-1))
+    me.polygons.foreach_set("use_smooth", np.ones(len(me.polygons), dtype=bool))
+    me.update()
 
 
 def _body(mats):
@@ -401,13 +685,6 @@ def _body(mats):
         mats["shirt"],
         power=2.25,
     )
-    # Soft folds that run from the armpits towards the waist.
-    co = np.empty(len(shirt.data.vertices) * 3)
-    shirt.data.vertices.foreach_get("co", co)
-    co = co.reshape(-1, 3)
-    side = _step(0.25, 1.1, np.abs(co[:, 0])) * _step(-1.7, -2.3, co[:, 2])
-    co[:, 1] -= 0.022 * side * np.sin(co[:, 2] * 7 + np.abs(co[:, 0]) * 6) * np.sign(-co[:, 1])
-    shirt.data.vertices.foreach_set("co", co.reshape(-1))
     ring = [
         (0.445 * math.cos(t), 0.14 + 0.43 * math.sin(t), -1.335 + 0.045 * math.sin(t))
         for t in np.linspace(0, 2 * math.pi, 48, endpoint=False)
@@ -427,19 +704,17 @@ def _body(mats):
         ),
         _curve("collar", ring, 0.045, mats["rib"], cyclic=True),
     ]
+    sleeves = []
     for s in (-1, 1):
-        sleeve = [
-            (s * 0.85, 0.10, -1.92),
-            (s * 1.16, 0.10, -1.94),
-            (s * 1.37, 0.09, -2.35),
-            (s * 1.45, 0.07, -2.86),
+        path = [
+            (s * 0.85, 0.10, -1.90),
+            (s * 1.14, 0.10, -1.93),
+            (s * 1.35, 0.09, -2.35),
+            (s * 1.43, 0.07, -2.88),
         ]
-        parts.append(_curve("sleeve", sleeve, 0.40, mats["shirt"], taper=[0.72, 0.98, 0.98, 0.90]))
-        hem = [
-            (s * 1.445 + 0.355 * math.cos(t), 0.07 + 0.355 * math.sin(t), -2.84 + s * 0.05 * math.cos(t))
-            for t in np.linspace(0, 2 * math.pi, 40, endpoint=False)
-        ]
-        parts.append(_curve("hem", hem, 0.022, mats["rib"], cyclic=True))
+        sleeves.append(_curve("sleeve", path, 0.40, mats["shirt"], taper=[0.72, 0.98, 0.97, 0.92]))
+    parts[0] = _melt([shirt, *sleeves], 0.026, 14)
+    _wrinkle(parts[0].data)
     parts += [
         _curve(
             "arm",
@@ -496,28 +771,32 @@ def _body(mats):
 def build(seed, frames, fps, mouth):
     """Create the host and his motion. `mouth` is a list of [seconds, open, wide, round] from the voice."""
     mats = {
-        "skin": _mat("skin", SKIN, 0.52),
+        "skin": _skin("skin"),
+        "face": _skin("face", tone=True),
+        "lips": _skin("lips", tone=True, lip=True),
         "lip": _mat("lip", (0.33, 0.105, 0.075), 0.42),
         "dark": _mat("mouth", (0.02, 0.004, 0.004), 0.9),
         "teeth": _mat("teeth", (0.82, 0.80, 0.74), 0.3, glow=0.05),
-        "eye": _mat("eyewhite", (0.80, 0.80, 0.80), 0.25, coat=0.6),
-        "iris": _mat("iris", (0.055, 0.022, 0.010), 0.25, coat=1.0),
-        "pupil": _mat("pupil", (0.002, 0.002, 0.002), 0.15, coat=1.0),
+        "eye": _mat("eyewhite", (0.66, 0.63, 0.61), 0.22, coat=0.8),
+        "iris": _iris(),
         "glint": _mat("glint", (1, 1, 1), 0.2, glow=2.0),
-        "hair": _mat("hair", HAIR, 0.42),
+        "hair": _mat("hair", HAIR, 0.75),
+        "strand": _mat("strand", (0.0065, 0.0046, 0.0036), 0.55),
         "frame": _mat("frame", (0.008, 0.008, 0.012), 0.22, coat=0.8),
-        "shirt": _mat("shirt", (0.50, 0.54, 0.64), 0.85),
+        "shirt": _cloth("shirt", (0.40, 0.43, 0.51)),
         "print": _mat("print", (0.20, 0.07, 0.80), 0.6),
-        "rib": _mat("rib", (0.50, 0.55, 0.67), 0.9),
+        "rib": _cloth("rib", (0.37, 0.40, 0.48)),
     }
+    _nodes(mats["strand"])[1].inputs["Specular IOR Level"].default_value = 0.22
     scene = bpy.context.scene
+    scene.render.hair_type = "STRIP"
     root, neck = (bpy.data.objects.new(n, None) for n in ("host", "host-head"))
     for o in (root, neck):
         scene.collection.objects.link(o)
     neck.parent, neck.location = root, (0, 0.15, -0.85)
-    head = _head([mats["skin"], mats["lip"], mats["dark"]])
+    head = _head([mats["face"], mats["lips"], mats["dark"]])
     parts, lids = _face_parts(mats)
-    for o in [head, _hair(mats["hair"]), *parts]:
+    for o in [head, *_hair(mats["hair"], mats["strand"]), _brows(head, mats["strand"]), *parts]:
         o.parent = neck
         o.matrix_parent_inverse = neck.matrix_basis.inverted()
     body, elbow, wrist = _body(mats)
