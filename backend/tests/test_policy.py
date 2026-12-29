@@ -1,0 +1,82 @@
+import json
+import re
+import stat
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from rendermind import agents, policy
+from rendermind.policy import Provider
+
+
+@pytest.mark.parametrize(
+    "provider",
+    [Provider.OPENAI_API, Provider.ANTHROPIC_API, Provider.ELEVENLABS_API, Provider.HUGGINGFACE_API],
+)
+def test_paid_and_remote_providers_are_blocked(provider):
+    with pytest.raises(policy.ProviderBlocked):
+        policy.require(provider)
+
+
+def _fake_cli(folder: Path, name: str, body: str) -> None:
+    script = folder / name
+    script.write_text(f"#!/bin/sh\n{body}\n")
+    script.chmod(script.stat().st_mode | stat.S_IEXEC)
+
+
+def test_api_keys_never_reach_a_real_child_process(tmp_path, monkeypatch):
+    """Runs a stand-in CLI that dumps the environment it was given."""
+    dump = tmp_path / "seen.txt"
+    _fake_cli(
+        tmp_path, "claude", f'env > "{dump}"\necho \'{{"authMethod":"claude.ai","structured_output":{{}}}}\''
+    )
+    monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
+    for name in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "CODEX_API_KEY", "ANTHROPIC_BASE_URL", "MY_SECRET"):
+        monkeypatch.setenv(name, "leak-me")
+    agents.ask_claude("hi", {})
+    assert "leak-me" not in dump.read_text()
+
+
+@pytest.mark.parametrize(
+    ("name", "ask", "body"),
+    [
+        ("claude", agents.ask_claude, 'echo \'{"authMethod":"api_key"}\''),
+        ("codex", agents.ask_codex, "echo 'Logged in using an API key'"),
+    ],
+)
+def test_api_key_sign_in_is_refused(tmp_path, monkeypatch, name, ask, body):
+    _fake_cli(tmp_path, name, body)
+    monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
+    with pytest.raises(agents.AgentUnavailable, match="signed in"):
+        ask("hi", {})
+
+
+def test_quota_error_stops_with_the_provider_message(tmp_path, monkeypatch):
+    answer = json.dumps({"is_error": True, "result": "usage limit reached"})
+    _fake_cli(
+        tmp_path, "claude", f'[ "$1" = auth ] && echo \'{{"authMethod":"claude.ai"}}\' || echo \'{answer}\''
+    )
+    monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
+    with pytest.raises(agents.AgentUnavailable, match="usage limit reached"):
+        agents.ask_claude("hi", {})
+
+
+def test_no_paid_client_is_installed_or_imported():
+    root = Path(policy.__file__).parent
+    code = "\n".join(p.read_text() for p in root.rglob("*.py"))
+    assert not re.search(r"^\s*(import|from)\s+(openai|anthropic|elevenlabs)\b", code, re.M)
+    lock = (root.parent / "uv.lock").read_text()
+    assert not re.search(r'^name = "(openai|anthropic|elevenlabs)"', lock, re.M)
+
+
+def test_blender_sandbox_blocks_network_and_outside_writes(tmp_path):
+    from rendermind.render import _profile
+
+    outside = Path.home() / ".rendermind-sandbox-probe"
+    run = ["/usr/bin/sandbox-exec", "-p", _profile(tmp_path)]
+    assert subprocess.run([*run, "/usr/bin/touch", str(tmp_path / "ok")]).returncode == 0
+    assert subprocess.run([*run, "/usr/bin/touch", str(outside)], capture_output=True).returncode != 0
+    assert not outside.exists()
+    net = subprocess.run([*run, "/usr/bin/nc", "-z", "-w", "2", "127.0.0.1", "55432"], capture_output=True)
+    assert net.returncode != 0

@@ -1,0 +1,46 @@
+from pathlib import Path
+
+from pydantic import SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy import URL
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="RENDERMIND_", env_file=ROOT / ".env", extra="ignore")
+
+    data_dir: Path = ROOT / "data"
+    blender_path: Path = Path("/Applications/Blender.app/Contents/MacOS/Blender")
+    voice: str = "af_heart"
+    voice_speed: float = 0.95
+    render_samples: int = 16
+    render_timeout_s: int = 3600
+    agent_timeout_s: int = 300
+    min_free_gb: float = 15.0
+    render_workers: int = 2
+    db_password: SecretStr = SecretStr("")
+    db_host: str = "127.0.0.1"
+    db_port: int = 55432
+    db_name: str = "rendermind"
+    api_token: SecretStr = SecretStr("")
+    temporal_address: str = "127.0.0.1:57233"
+    task_queue: str = "rendermind"
+
+    @property
+    def database_url(self) -> URL:
+        return URL.create(
+            "postgresql+asyncpg",
+            "rendermind",
+            self.db_password.get_secret_value(),
+            self.db_host,
+            self.db_port,
+            self.db_name,
+        )
+
+    @property
+    def model_dir(self) -> Path:
+        return self.data_dir / "models" / "kokoro"
+
+
+settings = Settings()

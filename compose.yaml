@@ -1,0 +1,25 @@
+name: rendermind
+services:
+  postgres:
+    image: pgvector/pgvector:1.0.0-pg17
+    environment:
+      POSTGRES_USER: rendermind
+      POSTGRES_DB: rendermind
+      POSTGRES_PASSWORD: ${RENDERMIND_DB_PASSWORD:?run scripts/setup.sh first}
+    ports: ["127.0.0.1:55432:5432"]
+    volumes: ["postgres:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rendermind"]
+      interval: 3s
+      retries: 20
+    mem_limit: 1g
+  temporal:
+    image: temporalio/temporal:1.11.0
+    command: ["server", "start-dev", "--ip", "0.0.0.0", "--db-filename", "/data/temporal.db"]
+    user: "0"
+    ports: ["127.0.0.1:57233:7233", "127.0.0.1:58233:8233"]
+    volumes: ["temporal:/data"]
+    mem_limit: 1g
+volumes:
+  postgres:
+  temporal:

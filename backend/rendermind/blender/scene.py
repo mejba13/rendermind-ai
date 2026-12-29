@@ -1,0 +1,619 @@
+"""Trusted Blender template. Reads one JSON job (data only) and renders it.
+
+Usage: blender --background --factory-startup --python scene.py -- job.json
+"""
+
+import json
+import math
+import random
+import sys
+from pathlib import Path
+
+import bpy
+from bpy_extras.object_utils import world_to_camera_view
+from mathutils import Vector
+
+JOB = json.loads(Path(sys.argv[-1]).read_text())
+FPS = JOB["fps"]
+FRAMES = JOB["frames"]
+SCENE = JOB["scene"]
+RNG = random.Random(SCENE["id"])  # noqa: S311
+CX, CZ = 3.65, 0.0  # centre of the visual area
+W, H = 6.2, 5.4
+
+NAVY, VIOLET, CYAN = (0.012, 0.016, 0.045), (0.27, 0.10, 0.95), (0.02, 0.62, 0.85)
+WHITE, MUTED, SLAB, DIM = (0.88, 0.91, 1.0), (0.36, 0.42, 0.62), (0.035, 0.045, 0.12), (0.10, 0.12, 0.26)
+AMBER = (1.0, 0.48, 0.08)
+
+scene = bpy.context.scene
+text_objects = []
+visual_objects = []
+
+
+def material(name, color, glow=0.0, rough=0.35, alpha=1.0):
+    m = bpy.data.materials.get(name)
+    if m:
+        return m
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    b = m.node_tree.nodes["Principled BSDF"]
+    b.inputs["Base Color"].default_value = (*color, 1)
+    b.inputs["Roughness"].default_value = rough
+    b.inputs["Emission Color"].default_value = (*color, 1)
+    b.inputs["Emission Strength"].default_value = glow
+    if alpha < 1:
+        b.inputs["Alpha"].default_value = alpha
+        m.surface_render_method = "BLENDED"
+    return m
+
+
+M = {
+    "violet": material("violet", VIOLET, 0.55),
+    "cyan": material("cyan", CYAN, 0.55),
+    "white": material("white", WHITE, 0.9),
+    "muted": material("muted", MUTED, 0.9),
+    "slab": material("slab", SLAB, 0.25, 0.45),
+    "dim": material("dim", DIM, 0.3, 0.5),
+    "amber": material("amber", AMBER, 0.8),
+    "dust": material("dust", (0.10, 0.12, 0.35), 0.8),
+}
+
+
+def link(obj, mat, visual=True):
+    if obj.name not in scene.collection.objects:
+        for c in obj.users_collection:
+            c.objects.unlink(obj)
+        scene.collection.objects.link(obj)
+    if mat:
+        obj.data.materials.append(M[mat])
+    if visual:
+        visual_objects.append(obj)
+    return obj
+
+
+def f(seconds):
+    return max(1, round(seconds * FPS) + 1)
+
+
+def pop(obj, at, length=0.45):
+    """Grow from nothing with a small overshoot."""
+    end = obj.scale.copy()
+    for t, k in ((0, 0.0), (length * 0.7, 1.06), (length, 1.0)):
+        obj.scale = end * max(k, 0.0001)
+        obj.keyframe_insert("scale", frame=f(at + t))
+    obj.scale = end
+    return obj
+
+
+def move(obj, points):
+    for t, loc in points:
+        obj.location = loc
+        obj.keyframe_insert("location", frame=f(t))
+
+
+def sphere(x, z, r, mat, y=0.0):
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=r, location=(x, y, z), segments=40, ring_count=20)
+    bpy.ops.object.shade_smooth()
+    return link(bpy.context.object, mat)
+
+
+def box(x, z, w, h, mat, y=0.0, d=0.18, r=0.09):
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(x, y, z))
+    o = bpy.context.object
+    o.scale = (w, d, h)
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+    bevel = o.modifiers.new("bevel", "BEVEL")
+    bevel.width, bevel.segments = min(r, w / 2.2, h / 2.2, d / 2.2), 4
+    return link(o, mat)
+
+
+def rod(a, b, r, mat):
+    a, b = Vector(a), Vector(b)
+    bpy.ops.mesh.primitive_cylinder_add(radius=r, depth=(b - a).length, location=(a + b) / 2, vertices=12)
+    o = bpy.context.object
+    o.rotation_mode = "QUATERNION"
+    o.rotation_quaternion = (b - a).to_track_quat("Z", "Y")
+    return link(o, mat)
+
+
+def arrow(a, b, mat="muted", r=0.028):
+    a, b = Vector(a), Vector(b)
+    way = (b - a).normalized()
+    shaft = rod(a, b - way * 0.16, r, mat)
+    bpy.ops.mesh.primitive_cone_add(radius1=0.095, radius2=0, depth=0.2, location=b - way * 0.1, vertices=24)
+    head = bpy.context.object
+    head.rotation_mode = "QUATERNION"
+    head.rotation_quaternion = way.to_track_quat("Z", "Y")
+    return shaft, link(head, mat)
+
+
+FONT = bpy.data.fonts.load(JOB["font"])
+
+
+def text(
+    body, x, z, size, mat="white", align="CENTER", width=None, max_h=None, y=-0.14, visual=True, bold=0.0
+):
+    """Text that shrinks until it fits. `width` wraps when max_h is set, else scales one line."""
+    d = bpy.data.curves.new("text", "FONT")
+    d.body, d.font, d.size, d.align_x = body, FONT, size, align
+    d.align_y = "TOP" if max_h else "CENTER"
+    d.offset = bold
+    if max_h:
+        d.text_boxes[0].width = width
+        d.space_line = 1.12
+        # A text box starts at its left edge, so no shift is needed for LEFT alignment.
+    o = bpy.data.objects.new("text", d)
+    o.location, o.rotation_euler = (x, y, z), (math.pi / 2, 0, 0)
+    link(o, mat, visual)
+    text_objects.append(o)
+    for _ in range(30):
+        bpy.context.view_layer.update()
+        too_wide = width and o.dimensions.x > width * 1.001
+        too_tall = max_h and o.dimensions.y > max_h
+        if not (too_wide or too_tall):
+            break
+        d.size *= 0.95
+    return o
+
+
+def pulse(path, start, period, mat="amber", r=0.075):
+    """A signal that travels along a path until the scene ends."""
+    total = FRAMES / FPS
+    o = sphere(path[0][0], path[0][2], r, mat, path[0][1])
+    legs = len(path) - 1
+    t = start
+    o.scale = (0.0001,) * 3
+    o.keyframe_insert("scale", frame=f(max(0, start - 0.05)))
+    o.scale = (1, 1, 1)
+    o.keyframe_insert("scale", frame=f(start))
+    while t < total:
+        move(o, [(t + period * 0.88 * i / legs, p) for i, p in enumerate(path)])
+        t += period
+        o.location = path[0]
+        o.keyframe_insert("location", frame=f(t) - 1)
+
+
+T0 = 0.9  # visuals start after the title
+
+
+def network(v):
+    layers, hi, n = v["layers"], v["highlight"], len(v["layers"])
+    xs = [CX - W * 0.42 + W * 0.84 * i / (n - 1) for i in range(n)]
+    nodes = [[(x, 0.0, CZ + 0.15 + (c - 1) * 0.42 - j * 0.84) for j in range(c)] for x, c in zip(xs, layers)]
+    for i in range(n - 1):
+        for a in nodes[i]:
+            for b in nodes[i + 1]:
+                pop(
+                    rod(a, b, 0.024 if hi == "edges" else 0.012, "amber" if hi == "edges" else "dim"),
+                    T0 + 0.35 * i + 0.3,
+                )
+    for i, layer in enumerate(nodes):
+        role = "input" if i == 0 else "output" if i == n - 1 else "hidden"
+        lit = hi in (role, "nodes")
+        for j, p in enumerate(layer):
+            mat = (
+                "amber"
+                if lit
+                else ("dim" if hi in ("input", "hidden", "output") else ("violet" if i % 2 else "cyan"))
+            )
+            pop(sphere(p[0], p[2], 0.27, mat), T0 + 0.35 * i + 0.05 * j)
+        if role != "hidden" or i == (n - 1) // 2 or n == 3:
+            lit_label = lit or hi in ("none", "nodes", "edges")
+            label = text(
+                role.capitalize(), xs[i], CZ - 2.6, 0.34, "white" if lit_label else "muted", width=1.6
+            )
+            pop(label, T0 + 0.35 * i)
+    for k in range(4):
+        path = [RNG.choice(layer) for layer in nodes]
+        pulse(
+            [(x, -0.3, z) for x, _, z in path],
+            T0 + 0.35 * n + 0.5 + k * 0.35,
+            2.4,
+            "white" if hi != "none" else "amber",
+        )
+
+
+def table(v):
+    rows = v["rows"]
+    cols, count = len(rows[0]), len(rows)
+    cw, rh = W / cols, min(0.95, H / count)
+    top = CZ + rh * (count - 1) / 2
+    for r, row in enumerate(rows):
+        for c, cell in enumerate(row):
+            x, z = CX - W / 2 + cw * (c + 0.5), top - r * rh
+            at = T0 + 0.18 * r + 0.08 * c
+            pop(box(x, z, cw - 0.1, rh - 0.1, "violet" if r == 0 else "slab"), at)
+            pop(text(cell, x, z, 0.29, width=cw - 0.35), at + 0.1)
+
+
+def clusters(v):
+    groups = v["groups"]
+    n = len(groups)
+    spots = {
+        1: [(0, 0.2)],
+        2: [(-1.55, 0.2), (1.55, 0.2)],
+        3: [(-1.7, 1.25), (1.7, 1.25), (0, -1.35)],
+        4: [(-1.6, 1.4), (1.6, 1.4), (-1.6, -1.2), (1.6, -1.2)],
+    }[n]
+    mats = ["cyan", "violet", "amber", "white"]
+    for g, (dx, dz) in enumerate(spots):
+        for i in range(max(9, 30 // n)):
+            a, r = RNG.uniform(0, math.tau), 0.72 * math.sqrt(RNG.random())
+            home = (CX + dx + r * math.cos(a), RNG.uniform(-0.3, 0.3), CZ + dz + r * math.sin(a) * 0.85)
+            loose = (CX + RNG.uniform(-2.7, 2.7), home[1], CZ + RNG.uniform(-1.9, 2.3))
+            o = sphere(loose[0], loose[2], 0.12, mats[g] if v["sorted"] else "muted", home[1])
+            pop(o, T0 + 0.02 * i)
+            if v["sorted"]:
+                move(o, [(T0 + 1.0, loose), (T0 + 2.4, home)])
+            else:
+                away = (loose[0] + RNG.uniform(-0.3, 0.3), loose[1], loose[2] + RNG.uniform(-0.25, 0.25))
+                move(o, [(T0 + 0.6, loose), (FRAMES / FPS, away)])
+        if v["sorted"]:
+            pop(text(groups[g], CX + dx, CZ + dz - 1.02, 0.28, width=2.7), T0 + 2.4)
+    if not v["sorted"]:
+        pop(text("  ·  ".join(groups), CX, CZ - 2.55, 0.28, "muted", width=W), T0 + 0.8)
+    if v["query"]:
+        target = (CX + spots[0][0], -0.6, CZ + spots[0][1])
+        q = sphere(CX, CZ - 0.1, 0.19, "white", -0.6)
+        pop(q, T0 + 2.6)
+        move(q, [(T0 + 3.0, (CX, -0.6, CZ - 0.1)), (T0 + 4.2, target)])
+
+
+def flow(v):
+    steps, n = v["steps"], len(v["steps"])
+    if v["loop"] and n > 2:
+        r = 1.95
+        pts = [
+            (CX + r * 1.12 * math.sin(math.tau * i / n), 0, CZ + r * math.cos(math.tau * i / n))
+            for i in range(n)
+        ]
+        bw, bh = 2.1, 0.78
+        ring = [
+            (CX + r * 1.12 * math.sin(math.tau * i / 48), 0.2, CZ + r * math.cos(math.tau * i / 48))
+            for i in range(49)
+        ]
+        for i in range(48):
+            pop(rod(ring[i], ring[i + 1], 0.025, "muted"), T0 + 0.02 * i, 0.2)
+        track = [(x, 0.05, z) for x, _, z in ring]
+    else:
+        gap = H / n
+        pts = [(CX, 0, CZ + H / 2 - gap * (i + 0.5)) for i in range(n)]
+        bw, bh = 4.3, min(0.86, gap * 0.66)
+        for i in range(n - 1):
+            for part in arrow((CX, 0, pts[i][2] - bh / 2 - 0.02), (CX, 0, pts[i + 1][2] + bh / 2 + 0.02)):
+                pop(part, T0 + 0.45 * i + 0.4)
+        track = [(CX - bw / 2 - 0.25, -0.1, p[2]) for p in pts]
+        if v["loop"]:
+            side = CX + bw / 2 + 0.45
+            a, b = pts[-1][2], pts[0][2]
+            for part in (
+                rod((CX + bw / 2, 0, a), (side, 0, a), 0.028, "muted"),
+                rod((side, 0, a), (side, 0, b), 0.028, "muted"),
+                *arrow((side, 0, b), (CX + bw / 2 + 0.02, 0, b)),
+            ):
+                pop(part, T0 + 0.45 * n + 0.3)
+    for i, (x, _, z) in enumerate(pts):
+        at = T0 + 0.45 * i
+        pop(box(x, z, bw, bh, "violet" if i % 2 == 0 else "slab", d=0.26), at)
+        pop(text(steps[i], x, z, 0.33, width=bw - 0.35, y=-0.18), at + 0.1)
+    pulse(track, T0 + 0.45 * n + 0.6, 3.2)
+
+
+def bars(v):
+    items, n = v["items"], len(v["items"])
+    gap, base = W / n, CZ - 1.75
+    rod((CX - W / 2, 0, base), (CX + W / 2, 0, base), 0.02, "muted")
+    for i, it in enumerate(items):
+        x, h = CX - W / 2 + gap * (i + 0.5), max(0.25, it["value"] * 3.9)
+        o = box(x, base + h / 2, gap * 0.56, h, "cyan" if i % 2 else "violet", d=0.45)
+        o.scale.z = 0.001
+        o.location.z = base
+        o.keyframe_insert("scale", frame=f(T0 + 0.25 * i))
+        o.keyframe_insert("location", frame=f(T0 + 0.25 * i))
+        o.scale.z = 1
+        o.location.z = base + h / 2
+        o.keyframe_insert("scale", frame=f(T0 + 0.25 * i + 0.8))
+        o.keyframe_insert("location", frame=f(T0 + 0.25 * i + 0.8))
+        pop(text(it["label"], x, base - 0.38, 0.28, width=gap - 0.12), T0 + 0.25 * i)
+    text("Illustrative, not measured data", CX, CZ - 2.75, 0.2, "muted", width=W)
+
+
+def tokens(v):
+    words, n = v["tokens"], len(v["tokens"])
+    gap = W / n
+    xs, z = [CX - W / 2 + gap * (i + 0.5) for i in range(n)], CZ - 0.7
+    for i, word in enumerate(words):
+        hidden = v["hidden_index"] == i
+        at = T0 + 0.28 * i
+        pop(box(xs[i], z, gap - 0.12, 0.9, "amber" if hidden else "slab", d=0.24), at)
+        if hidden:
+            q = text("?", xs[i], z, 0.5, y=-0.2)
+            pop(q, at + 0.1)
+            reveal = max(T0 + 0.28 * n + 1.2, FRAMES / FPS * 0.55)
+            q.keyframe_insert("scale", frame=f(reveal))
+            q.scale = (0.0001,) * 3
+            q.keyframe_insert("scale", frame=f(reveal + 0.2))
+            pop(text(word, xs[i], z, 0.32, width=gap - 0.3, y=-0.2), reveal + 0.2)
+        else:
+            pop(text(word, xs[i], z, 0.32, width=gap - 0.3, y=-0.2), at + 0.1)
+    for k, item in enumerate(v["links"]):
+        a, b = item["source"], item["target"]
+        if a == b:
+            continue
+        rise = 0.55 + 0.34 * abs(a - b)
+        arc = [
+            (xs[a] + (xs[b] - xs[a]) * s / 20, -0.05, z + 0.5 + rise * math.sin(math.pi * s / 20))
+            for s in range(21)
+        ]
+        for s in range(20):
+            pop(
+                rod(arc[s], arc[s + 1], 0.026, "cyan" if k % 2 else "violet"),
+                T0 + 0.28 * n + 0.3 * k + 0.02 * s,
+                0.15,
+            )
+        pulse(arc, T0 + 0.28 * n + 0.8 + 0.3 * k, 2.2, "white", 0.06)
+
+
+def denoise(v):
+    n, total = 150, FRAMES / FPS
+    for i in range(n):
+        a = math.tau * (i // 5) / (n / 5) + 0.1 * (i % 5)
+        ring = 0.5 + 0.34 * (i % 5)
+        end = (CX + ring * math.cos(a), 0, CZ + 0.25 + ring * math.sin(a))
+        start = (CX + RNG.uniform(-2.9, 2.9), RNG.uniform(-0.4, 0.4), CZ + 0.25 + RNG.uniform(-2.1, 2.1))
+        o = sphere(start[0], start[2], 0.075, "cyan" if i % 5 > 2 else "violet", start[1])
+        pop(o, T0 + 0.003 * i, 0.3)
+        move(o, [(T0 + 1.2, start), (max(T0 + 3.2, total * 0.6), end)])
+    pop(text(f"{v['start']}   →   {v['end']}", CX, CZ - 2.65, 0.32, width=W), T0 + 0.8)
+
+
+def filter_grid(v):
+    n, cell = 7, 0.44
+    left, out = CX - 1.75, CX + 2.05
+    art = {(r, c) for r in range(n) for c in range(n) if c == 3 or r == 3}
+    for r in range(n):
+        for c in range(n):
+            o = box(
+                left + (c - 3) * cell,
+                CZ + 0.3 + (3 - r) * cell,
+                cell - 0.05,
+                cell - 0.05,
+                "cyan" if (r, c) in art else "slab",
+                d=0.12,
+                r=0.04,
+            )
+            pop(o, T0 + 0.012 * (r * n + c), 0.25)
+    stops = [(r, c) for r in (1, 3, 5) for c in (1, 3, 5)]
+    pace = max(0.35, (FRAMES / FPS - T0 - 2.2) / 9)
+    t = T0 + 1.2
+    frame = [
+        box(left, 0, 3 * cell + 0.1, 0.07, "amber", -0.2, 0.08, 0.02),
+        box(left, 0, 3 * cell + 0.1, 0.07, "amber", -0.2, 0.08, 0.02),
+        box(left, 0, 0.07, 3 * cell + 0.1, "amber", -0.2, 0.08, 0.02),
+        box(left, 0, 0.07, 3 * cell + 0.1, "amber", -0.2, 0.08, 0.02),
+    ]
+    half = 1.5 * cell + 0.03
+    for o, (dx, dz) in zip(frame, ((0, half), (0, -half), (-half, 0), (half, 0))):
+        pop(o, T0 + 0.9)
+        keys = []
+        for i, (r, c) in enumerate(stops):
+            p = (left + (c - 3) * cell + dx, -0.2, CZ + 0.3 + (3 - r) * cell + dz)
+            keys += [(t + i * pace, p), (t + (i + 0.7) * pace, p)]
+        move(o, keys)
+    for i, (r, c) in enumerate(stops):
+        hits = sum((r + a, c + b) in art for a in (-1, 0, 1) for b in (-1, 0, 1))
+        x, z = out + (i % 3 - 1) * 0.62, CZ + 0.3 + (1 - i // 3) * 0.62
+        pop(
+            box(x, z, 0.56, 0.56, "dim" if hits < 3 else "violet" if hits < 5 else "amber", d=0.2),
+            t + (i + 0.5) * pace,
+            0.3,
+        )
+    text(v["input_label"], left, CZ - 1.85, 0.28, width=3.0)
+    text(v["output_label"], out, CZ - 1.85, 0.28, width=2.1)
+
+
+def versus(v):
+    for side, name, points, mat in (
+        (-1, v["left"], v["left_points"], "violet"),
+        (1, v["right"], v["right_points"], "cyan"),
+    ):
+        x = CX + side * W * 0.255
+        delay = 0.0 if side < 0 else 0.6
+        pop(box(x, CZ, W * 0.475, 4.3, "slab", 0.1), T0 + delay)
+        pop(box(x, CZ + 1.6, W * 0.475 - 0.3, 0.85, mat, -0.02), T0 + delay + 0.15)
+        pop(text(name, x, CZ + 1.6, 0.34, width=W * 0.475 - 0.6), T0 + delay + 0.25)
+        for i, p in enumerate(points):
+            z = CZ + 0.55 - i * 0.85
+            pop(sphere(x - W * 0.19, z, 0.07, mat, -0.05), T0 + delay + 0.7 + 0.4 * i)
+            o = text(p, x - W * 0.19 + 0.2, z, 0.27, align="LEFT", width=W * 0.475 - 0.75)
+            pop(o, T0 + delay + 0.7 + 0.4 * i)
+
+
+def nested(v):
+    labels, n = v["labels"], len(v["labels"])
+    for i, label in enumerate(labels):
+        k = 1 - i / n
+        w, h = W * (0.34 + 0.66 * k), H * (0.22 + 0.72 * k)
+        bottom = CZ - H * 0.47 + 0.16 * i
+        z = bottom + h / 2
+        y = -0.22 * i
+        pop(
+            box(CX, z, w, h, ("slab", "dim", "violet", "cyan")[i if n > 2 else i * 2], y, 0.2, 0.09),
+            T0 + 0.55 * i,
+        )
+        inner = H * (0.22 + 0.72 * (1 - (i + 1) / n)) + 0.16 if i < n - 1 else 0
+        pop(text(label, CX, bottom + (h + inner) / 2, 0.34, width=w - 0.4, y=y - 0.14), T0 + 0.55 * i + 0.2)
+
+
+def hub(v):
+    spokes, n = v["spokes"], len(v["spokes"])
+    for i, s in enumerate(spokes):
+        a = math.pi / 2 + math.tau * i / n + (math.pi / 2 if n == 2 else 0)
+        x, z = CX + 2.25 * math.cos(a), CZ + 2.1 * math.sin(a)
+        at = T0 + 0.5 + 0.3 * i
+        pop(rod((CX, 0.2, CZ), (x, 0.2, z), 0.022, "muted"), at)
+        pop(box(x, z, 1.8, 0.72, "slab" if i % 2 else "dim", d=0.24), at + 0.1)
+        pop(text(s, x, z, 0.31, width=1.62, y=-0.18), at + 0.2)
+        pulse([(CX, 0.1, CZ), (x, 0.1, z)], T0 + 0.6 + 0.3 * n + 0.4 * i, 2.0 + 0.1 * i)
+    pop(box(CX, CZ, 1.95, 0.8, "violet", -0.05, 0.34), T0)
+    pop(text(v["centre"], CX, CZ, 0.36, width=1.72, y=-0.28), T0 + 0.1)
+
+
+def tagged(v):
+    n = len(v["items"])
+    gap = min(1.25, H / n)
+    for i, (item, tag) in enumerate(zip(v["items"], v["tags"])):
+        z = CZ + gap * (n - 1) / 2 - i * gap
+        at = T0 + 0.3 * i
+        pop(box(CX - 1.5, z, 3.0, gap * 0.72, "slab"), at)
+        pop(text(item, CX - 1.5, z, 0.32, width=2.7), at + 0.1)
+        rod((CX, 0, z), (CX + 0.75, 0, z), 0.02, "muted")
+        late = T0 + 0.3 * n + 0.5 * i
+        pop(box(CX + 1.85, z, 2.2, gap * 0.6, "cyan" if tag else "dim"), late)
+        pop(
+            text(
+                tag or "no answer",
+                CX + 1.85,
+                z,
+                0.3 if tag else 0.25,
+                "white" if tag else "muted",
+                width=1.95,
+            ),
+            late + 0.1,
+        )
+
+
+def backdrop():
+    world = bpy.data.worlds.new("world")
+    scene.world = world
+    world.use_nodes = True
+    world.node_tree.nodes["Background"].inputs[0].default_value = (*NAVY, 1)
+    world.node_tree.nodes["Background"].inputs[1].default_value = 0.55
+    total = FRAMES / FPS
+    for _ in range(46):
+        while True:
+            x, y, z = RNG.uniform(-13, 13), RNG.uniform(4, 12), RNG.uniform(-7, 7)
+            near = 15 / (15 + y)
+            # A speck beside a word looks like punctuation, so the text area stays clear.
+            if not (-7.6 < x * near < 0.5 and -2.4 < z * near < 3.4):
+                break
+        bpy.ops.mesh.primitive_ico_sphere_add(
+            radius=RNG.uniform(0.015, 0.05), location=(x, y, z), subdivisions=2
+        )
+        o = link(bpy.context.object, "dust", False)
+        move(o, [(0, (x, y, z)), (total, (x + RNG.uniform(-0.5, 0.5), y, z + RNG.uniform(0.2, 0.7)))])
+    for loc, energy, size, color in (
+        ((-5, -9, 7), 700, 6, (0.85, 0.88, 1)),
+        ((9, -5, 3), 420, 4, (0.55, 0.45, 1)),
+        ((2, 5, -6), 300, 5, (0.2, 0.7, 1)),
+    ):
+        d = bpy.data.lights.new("area", "AREA")
+        d.energy, d.size, d.color = energy, size, color
+        o = bpy.data.objects.new("area", d)
+        o.location = loc
+        o.rotation_euler = (Vector((1, 0, 0)) - Vector(loc)).to_track_quat("-Z", "Y").to_euler()
+        scene.collection.objects.link(o)
+
+
+def copy_block():
+    left, width = -6.75, 6.75
+    kicker = text(SCENE["kicker"].upper(), left, 2.75, 0.25, "cyan", "LEFT", width, visual=False)
+    kicker.data.space_character = 1.15
+    title = text(SCENE["title"], left, 2.32, 0.76, "white", "LEFT", width, 1.95, visual=False, bold=0.008)
+    bpy.context.view_layer.update()
+    bottom = 2.32 - title.dimensions.y - 0.38
+    rule = box(left + 0.55, bottom, 1.1, 0.06, "violet", d=0.05, r=0.02)
+    visual_objects.remove(rule)
+    body = text(
+        SCENE["body"],
+        left,
+        bottom - 0.36,
+        0.46,
+        "white",
+        "LEFT",
+        width - 0.1,
+        bottom - 0.36 + 3.35,
+        visual=False,
+    )
+    for o, at in ((kicker, 0.05), (title, 0.15), (rule, 0.4), (body, 0.5)):
+        rest = o.location.copy()
+        move(o, [(at, rest + Vector((-0.35, 0, 0))), (at + 0.5, rest)])
+        pop(o, at, 0.4)
+    return body
+
+
+def camera():
+    cam = bpy.data.cameras.new("camera")
+    cam.lens = 36
+    o = bpy.data.objects.new("camera", cam)
+    o.rotation_euler = (math.pi / 2, 0, 0)
+    scene.collection.objects.link(o)
+    scene.camera = o
+    move(o, [(0, (-0.12, -15.35, 0.05)), (FRAMES / FPS, (0.12, -14.95, -0.05))])
+    return o
+
+
+def layout_report(cam):
+    """Measure the finished layout so QA can catch clipped or colliding text."""
+    scene.frame_set(FRAMES)
+    bpy.context.view_layer.update()
+
+    def bounds(o):
+        pts = [world_to_camera_view(scene, cam, o.matrix_world @ Vector(c)) for c in o.bound_box]
+        return [min(p.x for p in pts), min(p.y for p in pts), max(p.x for p in pts), max(p.y for p in pts)]
+
+    texts = [
+        {"text": o.data.body, "box": bounds(o), "size": o.data.size, "visual": o in visual_objects}
+        for o in text_objects
+    ]
+    solid = [bounds(o) for o in visual_objects]
+    area = [
+        min(b[0] for b in solid),
+        min(b[1] for b in solid),
+        max(b[2] for b in solid),
+        max(b[3] for b in solid),
+    ]
+    return {"texts": texts, "visual_area": area}
+
+
+def main():
+    for o in list(bpy.data.objects):
+        bpy.data.objects.remove(o)
+    r = scene.render
+    r.engine = "BLENDER_EEVEE"
+    scene.eevee.taa_render_samples = JOB["samples"]
+    r.resolution_x, r.resolution_y, r.resolution_percentage = JOB["width"], JOB["height"], 100
+    r.fps, scene.frame_start, scene.frame_end = FPS, 1, FRAMES
+    r.image_settings.file_format, r.image_settings.quality = "JPEG", 97
+    scene.view_settings.view_transform = "Standard"
+    backdrop()
+    copy_block()
+    visual = SCENE["visual"]
+    {
+        "network": network,
+        "table": table,
+        "clusters": clusters,
+        "flow": flow,
+        "bars": bars,
+        "tokens": tokens,
+        "denoise": denoise,
+        "filter": filter_grid,
+        "versus": versus,
+        "nested": nested,
+        "hub": hub,
+        "tagged": tagged,
+    }[visual["type"]](visual)
+    cam = camera()
+    out = Path(JOB["out"])
+    (out / "layout.json").write_text(json.dumps(layout_report(cam)))
+    r.filepath = str(out / "f_")
+    if JOB.get("stills"):
+        for n in JOB["stills"]:
+            scene.frame_set(n)
+            r.filepath = str(out / f"still_{n:05}")
+            bpy.ops.render.render(write_still=True)
+    else:
+        bpy.ops.render.render(animation=True)
+
+
+main()
