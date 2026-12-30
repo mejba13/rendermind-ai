@@ -15,7 +15,7 @@ cd backend && uv run ruff check rendermind tests
 cd frontend && npm run typecheck && npm run lint && npm run build
 ```
 
-`docs/ARCHITECTURE.md` explains the modules. `docs/adr/README.md` records decisions. `main.py` is an unused PyCharm sample.
+`docs/ARCHITECTURE.md` explains the modules. `docs/adr/README.md` records decisions.
 
 ## Source of truth
 
