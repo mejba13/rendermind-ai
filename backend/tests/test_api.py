@@ -144,3 +144,47 @@ async def test_plan_cannot_be_approved_before_its_pictures_exist(client, project
     assert await decide(client, project, "storyboard", digest) == 409
     await store.set_stage(project, "awaiting_plan_approval", "ready")
     assert await decide(client, project, "storyboard", digest) == 201
+
+
+WORDS = "Picture a child who learns to spot dogs after seeing many of them in the park."
+
+
+async def test_explanation_edit_changes_only_the_teachers_words(client, project):
+    before = (await client.get(f"/api/projects/{project}")).json()["storyboard"]
+    url = f"/api/projects/{project}/scenes/card-001/explanation"
+    short = await client.put(url, json={"explanation": "Too short", "base_digest": before["digest"]})
+    assert short.status_code == 422
+    saved = await client.put(url, json={"explanation": WORDS, "base_digest": before["digest"]})
+    assert saved.json()["revision"] == 2
+    board = (await client.get(f"/api/projects/{project}")).json()["storyboard"]
+    old, new = (next(s for s in b["content"]["scenes"] if s["id"] == "card-001") for b in (before, board))
+    assert new["narration"].endswith(WORDS)
+    assert new["narration"].startswith("Machine Learning, or ML. ")
+    assert (new["title"], new["body"], new["evidence"]) == (old["title"], old["body"], old["evidence"])
+    title = url.replace("card-001", "title")
+    refused = await client.put(title, json={"explanation": WORDS, "base_digest": board["digest"]})
+    assert refused.status_code == 409
+
+
+async def test_an_edit_keeps_what_the_fact_checker_said(client, project):
+    board = (await client.get(f"/api/projects/{project}")).json()["storyboard"]
+    bad = Finding(rule="fact-check", severity="blocking", message="Wrong idea.", scene_id="card-001")
+    await store.add_storyboard(project, board["content"], "b" * 64, [bad.model_dump()])
+    digest = "b" * 64
+    for layers in ([4, 4], [5, 5]):
+        edit = {"visual": {"type": "network", "layers": layers}, "base_digest": digest}
+        digest = (await client.put(f"/api/projects/{project}/scenes/card-001/visual", json=edit)).json()[
+            "digest"
+        ]
+        found = (await client.get(f"/api/projects/{project}")).json()["storyboard"]["findings"]
+        mine = [f for f in found if f["scene_id"] == "card-001"]
+        assert [(f["rule"], f["severity"]) for f in mine] == [("edited", "warning")]
+        assert "Wrong idea." in mine[0]["message"]
+
+
+async def test_scenes_cannot_change_while_they_render(client, project):
+    digest = (await client.get(f"/api/projects/{project}")).json()["storyboard"]["digest"]
+    await store.set_stage(project, "rendering", "go")
+    edit = {"visual": {"type": "network", "layers": [4, 4]}, "base_digest": digest}
+    assert (await client.put(f"/api/projects/{project}/scenes/card-001/visual", json=edit)).status_code == 409
+    assert (await client.get(f"/api/projects/{project}")).json()["paused"] is None

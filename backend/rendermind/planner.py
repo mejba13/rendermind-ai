@@ -2,15 +2,18 @@
 
 import json
 import re
+import time
 from collections.abc import Callable
 from itertools import groupby
 
 from pydantic import Field, ValidationError
 
-from .agents import AgentOutputInvalid, Attempt, ask_claude, ask_codex
+from .agents import AgentBusy, AgentOutputInvalid, AgentUnavailable, Attempt, ask_claude, ask_codex
+from .policy import Provider
 from .schemas import Artifact, Card, Finding, Host, Hub, Nested, Scene, Storyboard, Visual
 
 MAX_TRIES = 3
+WAITS_S = (5.0, 20.0)  # pauses before the second and third call when a provider is busy
 Record = Callable[[str, Attempt, str], None]
 
 
@@ -103,6 +106,29 @@ def _plain(node):  # type: ignore[no-untyped-def]
     return [_plain(v) for v in node] if isinstance(node, list) else node
 
 
+def _ask(
+    role: str,
+    provider: Provider,
+    ask: Callable[[str, dict], Attempt],
+    prompt: str,
+    schema: dict,
+    record: Record,
+) -> Attempt:
+    """Call an agent, wait out passing faults, and keep a record of calls that failed."""
+    for wait in (*WAITS_S, None):
+        started = time.monotonic()
+        try:
+            return ask(prompt, schema)
+        except (AgentBusy, AgentUnavailable, AgentOutputInvalid) as exc:
+            seconds = time.monotonic() - started
+            lost = Attempt(provider=provider, model=None, seconds=seconds, output={}, usage=None)
+            record(role, lost, f"failed: {exc}")
+            if wait is None or not isinstance(exc, AgentBusy):
+                raise
+        time.sleep(wait)
+    raise AssertionError("unreachable")
+
+
 def plan_visuals(cards: list[Card], record: Record, feedback: str = "") -> dict[int, VisualChoice]:
     wanted = {c.number for c in cards}
     listing = json.dumps(
@@ -110,7 +136,8 @@ def plan_visuals(cards: list[Card], record: Record, feedback: str = "") -> dict[
     )
     prompt, problem = PLAN_PROMPT.format(cards=listing) + feedback, ""
     for _ in range(MAX_TRIES):
-        attempt = ask_claude(prompt + problem, _plain(VisualPlan.model_json_schema()))
+        schema = _plain(VisualPlan.model_json_schema())
+        attempt = _ask("storyboard", Provider.CLAUDE_CLI, ask_claude, prompt + problem, schema, record)
         try:
             plan = VisualPlan.model_validate(attempt.output)
         except ValidationError as exc:
@@ -142,7 +169,9 @@ def review_scenes(scenes: list[Scene], numbers: list[int], record: Record) -> li
         ],
         indent=1,
     )
-    attempt = ask_codex(REVIEW_PROMPT.format(cards=listing), _strict(Review.model_json_schema()))
+    schema = _strict(Review.model_json_schema())
+    prompt = REVIEW_PROMPT.format(cards=listing)
+    attempt = _ask("fact-check", Provider.CODEX_CLI, ask_codex, prompt, schema, record)
     try:
         review = Review.model_validate(attempt.output)
     except ValidationError as exc:
@@ -156,6 +185,10 @@ def review_scenes(scenes: list[Scene], numbers: list[int], record: Record) -> li
     ]
 
 
+def card_words(term: str, definition: str, explanation: str) -> str:
+    return f"{spoken_term(term)}. {definition} {explanation}".strip()
+
+
 def card_scene(card: Card, visual: Visual, total: int, explanation: str = "") -> Scene:
     return Scene(
         id=f"card-{card.number:03}",
@@ -164,7 +197,7 @@ def card_scene(card: Card, visual: Visual, total: int, explanation: str = "") ->
         kicker=f"{card.chapter_title}  ·  Term {card.number} of {total}",
         title=card.term,
         body=card.definition,
-        narration=f"{spoken_term(card.term)}. {card.definition} {explanation}".strip(),
+        narration=card_words(card.term, card.definition, explanation),
         explanation=explanation,
         visual=visual,
         evidence=[card.evidence],

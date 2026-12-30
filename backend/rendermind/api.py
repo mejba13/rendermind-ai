@@ -6,26 +6,28 @@ import hashlib
 import hmac
 import json
 import shutil
+import time
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from datetime import timedelta
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from fastapi import Cookie, Depends, FastAPI, Form, Header, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, StringConstraints, ValidationError
 from sqlalchemy import select
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from temporalio.client import Client, WorkflowExecutionStatus
 from temporalio.common import WorkflowIDConflictPolicy
 from temporalio.service import RPCError
 
-from . import planner, sources, store
-from .activities import still_path
+from . import agents, planner, sources, store
+from .activities import KEPT_RULES, still_path
 from .config import settings
 from .db import AgentAttempt, Approval, Claim, Event, Project, SceneRender, Session, Source
-from .schemas import Scene, Storyboard, Visual
+from .schemas import Finding, Scene, Storyboard, Visual
 from .workflow import ProductionWorkflow
 
 BUNDLE = {
@@ -88,6 +90,32 @@ async def health(request: Request) -> dict[str, Any]:
     except RPCError:
         checks["temporal"] = False
     return checks
+
+
+_readiness: tuple[float, dict[str, str | None]] = (0.0, {})
+_readiness_lock = asyncio.Lock()
+
+
+@app.get("/api/agents", dependencies=Guard)
+async def agent_readiness() -> dict[str, str | None]:
+    """The sign-in problem of each CLI, or null. Kept for a minute because each check starts a process."""
+    global _readiness
+    async with _readiness_lock:
+        checked, state = _readiness
+        if not state or time.monotonic() - checked > 60:
+            state = {str(k): v for k, v in (await asyncio.to_thread(agents.readiness)).items()}
+            _readiness = (time.monotonic(), state)
+    return state
+
+
+async def _paused(request: Request, project_id: uuid.UUID) -> bool | None:
+    """None means the workflow did not answer, which the studio shows as unknown."""
+    try:
+        return await _handle(request, project_id).query(
+            ProductionWorkflow.paused, rpc_timeout=timedelta(seconds=2)
+        )
+    except Exception:
+        return None
 
 
 async def _project(project_id: uuid.UUID) -> Project:
@@ -165,7 +193,7 @@ async def create_project(
 
 
 @app.get("/api/projects/{project_id}", dependencies=Guard)
-async def get_project(project_id: uuid.UUID) -> dict[str, Any]:
+async def get_project(project_id: uuid.UUID, request: Request) -> dict[str, Any]:
     project = await _project(project_id)
     async with Session() as db:
         source = await store.latest_source(db, project_id)
@@ -206,6 +234,7 @@ async def get_project(project_id: uuid.UUID) -> dict[str, Any]:
         gates = {k: bool(d) and await store.approved(db, project_id, k, d) for k, d in digests.items()}
     return {
         **_summary(project),
+        "paused": await _paused(request, project_id) if project.stage == "rendering" else False,
         "source": source and {"filename": source.filename, "sha256": source.sha256, "rights": source.rights},
         "storyboard": board
         and {
@@ -215,7 +244,13 @@ async def get_project(project_id: uuid.UUID) -> dict[str, Any]:
             "findings": board.findings["items"],
         },
         "renders": [
-            {"scene_id": r.scene_id, "status": r.status, "done": r.frames_done, "total": r.frames_total}
+            {
+                "scene_id": r.scene_id,
+                "status": r.status,
+                "done": r.frames_done,
+                "total": r.frames_total,
+                "at": r.updated_at,
+            }
             for r in renders
         ],
         "export": export
@@ -244,6 +279,7 @@ async def get_project(project_id: uuid.UUID) -> dict[str, Any]:
                 "model": a.model,
                 "seconds": a.seconds,
                 "outcome": a.outcome,
+                "usage": a.usage,
                 "at": a.created_at,
             }
             for a in attempts
@@ -361,33 +397,76 @@ class VisualEdit(BaseModel):
     base_digest: str
 
 
-@app.put("/api/projects/{project_id}/scenes/{scene_id}/visual", dependencies=Guard)
-async def edit_visual(
-    project_id: uuid.UUID, scene_id: str, body: VisualEdit, request: Request
+class ExplanationEdit(BaseModel):
+    # The same limits that the agent has, so every card keeps a similar length on screen.
+    explanation: Annotated[str, StringConstraints(strip_whitespace=True, min_length=40, max_length=240)]
+    base_digest: str
+
+
+async def _edit_scene(
+    request: Request, project_id: uuid.UUID, scene_id: str, base_digest: str, change: Callable[[Scene], Scene]
 ) -> dict[str, Any]:
     """Save a new storyboard revision. The new hash has no approvals, so old ones stop counting."""
+    project = await _project(project_id)
+    if project.stage in {"planning", "storyboarding", "rendering", "assembling"}:
+        raise HTTPException(409, "Work is running on this version. Wait for it or cancel production first")
     async with Session() as db:
         row = await store.latest_storyboard(db, project_id)
         source = await store.latest_source(db, project_id)
     if row is None or source is None:
         raise HTTPException(404, "No storyboard yet")
-    if row.digest != body.base_digest:
+    if row.digest != base_digest:
         raise HTTPException(409, "The storyboard changed. Reload first")
     board = Storyboard.model_validate(row.content)
     if scene_id not in {s.id for s in board.scenes}:
         raise HTTPException(404, "Scene not found")
-    scenes = [s.model_copy(update={"visual": body.visual}) if s.id == scene_id else s for s in board.scenes]
+    scenes = [change(s) if s.id == scene_id else s for s in board.scenes]
     new = board.model_copy(update={"scenes": scenes})
+    if new.digest() == row.digest:
+        return {"revision": row.revision, "digest": row.digest}
     _, cards = sources.parse_cards(Path(source.path))
-    kept = [f for f in row.findings["items"] if f["rule"] == "fact-check" and f["scene_id"] != scene_id]
-    checks = [f.model_dump(mode="json") for f in planner.check_storyboard(new, cards)]
+    kept = [f for f in row.findings["items"] if f["rule"] in KEPT_RULES and f["scene_id"] != scene_id]
+    mine = [f for f in row.findings["items"] if f["scene_id"] == scene_id]
+    edited = next((Finding.model_validate(f) for f in mine if f["rule"] == "edited"), None)
+    if edited is None:
+        # The checker has not seen this change, so say so instead of clearing its findings.
+        message = "A person changed this scene after the fact check. Read it again before you approve."
+        if old := [f["message"] for f in mine if f["rule"] == "fact-check"]:
+            message += f" The checker had said: {' '.join(old)}"
+        edited = Finding(rule="edited", severity="warning", message=message, scene_id=scene_id)
+    checks = [f.model_dump(mode="json") for f in (edited, *planner.check_storyboard(new, cards))]
     revision = await store.add_storyboard(
         project_id, new.model_dump(mode="json"), new.digest(), kept + checks
     )
-    await store.log_event(project_id, "edit", f"{scene_id} changed. Revision {revision} needs approval")
+    await store.log_event(project_id, "edit", f"{scene_id} changed. Version {revision} needs approval")
     with contextlib.suppress(RPCError):
         await _handle(request, project_id).signal(ProductionWorkflow.changed)
     return {"revision": revision, "digest": new.digest()}
+
+
+@app.put("/api/projects/{project_id}/scenes/{scene_id}/visual", dependencies=Guard)
+async def edit_visual(
+    project_id: uuid.UUID, scene_id: str, body: VisualEdit, request: Request
+) -> dict[str, Any]:
+    def change(scene: Scene) -> Scene:
+        return scene.model_copy(update={"visual": body.visual})
+
+    return await _edit_scene(request, project_id, scene_id, body.base_digest, change)
+
+
+@app.put("/api/projects/{project_id}/scenes/{scene_id}/explanation", dependencies=Guard)
+async def edit_explanation(
+    project_id: uuid.UUID, scene_id: str, body: ExplanationEdit, request: Request
+) -> dict[str, Any]:
+    """Only the teacher's own words change here. The definition stays tied to the source line."""
+
+    def change(scene: Scene) -> Scene:
+        if scene.kind != "card":
+            raise HTTPException(409, "Only a term has an explanation")
+        narration = planner.card_words(scene.title, scene.body, body.explanation)
+        return scene.model_copy(update={"explanation": body.explanation, "narration": narration})
+
+    return await _edit_scene(request, project_id, scene_id, body.base_digest, change)
 
 
 @app.get("/api/projects/{project_id}/scenes/{scene_id}/still", dependencies=Guard)

@@ -2,19 +2,24 @@
 
 import asyncio
 import contextlib
+import hashlib
+import json
 import threading
 import uuid
 from pathlib import Path
 
+from pydantic import ValidationError
 from sqlalchemy import select
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
-from . import planner, produce, render, sources, store
-from .agents import AgentOutputInvalid, AgentUnavailable, Attempt
+from . import agents, planner, produce, render, sources, store
+from .agents import AgentBusy, AgentOutputInvalid, AgentUnavailable, Attempt
 from .config import settings
 from .db import Export, Project, SceneRender, Session, StoryboardRow
-from .schemas import Host, Scene, Storyboard
+from .schemas import Card, Host, Scene, Storyboard
+
+KEPT_RULES = ("fact-check", "edited")
 
 
 async def _heartbeat() -> None:
@@ -47,10 +52,54 @@ async def _source_cards(project_id: uuid.UUID):  # type: ignore[no-untyped-def]
     return project, digest, cards
 
 
+def _members(cards: list[Card]) -> list[list[Card]]:
+    return [members for _, _, members in planner.chapters(cards)]
+
+
+def _plan_file(pid: uuid.UUID, members: list[Card], total: int) -> Path:
+    """The name covers everything that shapes the answer, so a changed lesson or prompt is planned again."""
+    spec = [
+        [c.model_dump(mode="json") for c in members],
+        total,
+        planner.PLAN_PROMPT,
+        planner.REVIEW_PROMPT,
+        planner.VisualPlan.model_json_schema(),
+    ]
+    key = hashlib.sha256(json.dumps(spec, sort_keys=True).encode()).hexdigest()[:32]
+    return settings.data_dir / "plans" / str(pid) / f"{key}.json"
+
+
+async def _saved_plan(pid: uuid.UUID, digest: str, members: list[Card], total: int) -> dict | None:
+    """Work that already exists for this chapter: first the storyboard a person may have edited, then agent output."""
+    async with Session() as db:
+        row = await store.latest_storyboard(db, pid)
+    wanted = [f"card-{c.number:03}" for c in members]
+    if row and row.content.get("source_sha256") == digest:
+        with contextlib.suppress(KeyError, ValidationError):
+            by_id = {s["id"]: s for s in row.content["scenes"]}
+            scenes = [Scene.model_validate(by_id[i]) for i in wanted]
+            if all(s.explanation for s in scenes):
+                kept = [
+                    f for f in row.findings["items"] if f["scene_id"] in wanted and f["rule"] in KEPT_RULES
+                ]
+                return {"scenes": [s.model_dump(mode="json") for s in scenes], "findings": kept}
+    file = _plan_file(pid, members, total)
+    with contextlib.suppress(OSError, ValueError, KeyError):
+        plan = json.loads(file.read_text())
+        if [Scene.model_validate(s).id for s in plan["scenes"]] == wanted:
+            return plan
+    return None
+
+
 @activity.defn
 async def list_chapters(project_id: str) -> list[int]:
     pid = uuid.UUID(project_id)
-    _, _, cards = await _source_cards(pid)
+    _, digest, cards = await _source_cards(pid)
+    if not all(await asyncio.gather(*(_saved_plan(pid, digest, m, len(cards)) for m in _members(cards)))):
+        # Ask before any quota is spent, so a signed-out checker cannot waste the planner's work.
+        problems = [p for p in (await asyncio.to_thread(agents.readiness)).values() if p]
+        if problems:
+            raise ApplicationError(" ".join(problems), type="AgentUnavailable", non_retryable=True)
     await store.set_stage(pid, "planning", "Agents are planning the storyboard")
     return [number for number, _, _ in planner.chapters(cards)]
 
@@ -58,8 +107,13 @@ async def list_chapters(project_id: str) -> list[int]:
 @activity.defn
 async def plan_chapter(project_id: str, chapter: int) -> dict:
     pid = uuid.UUID(project_id)
-    _, _, cards = await _source_cards(pid)
+    _, digest, cards = await _source_cards(pid)
     members = [c for c in cards if c.chapter == chapter]
+    if saved := await _saved_plan(pid, digest, members, len(cards)):
+        await store.log_event(
+            pid, "plan", f"Chapter {chapter}: kept the {len(members)} scenes already planned"
+        )
+        return saved
     attempts: list[dict] = []
 
     def record(role: str, a: Attempt, outcome: str) -> None:
@@ -81,6 +135,10 @@ async def plan_chapter(project_id: str, chapter: int) -> dict:
     except AgentUnavailable as exc:
         # Sign-in and quota problems need a person. Retrying would only hide them.
         raise ApplicationError(str(exc), type="AgentUnavailable", non_retryable=True) from exc
+    except AgentBusy as exc:
+        # The planner already waited and tried again. Finished chapters are kept for the next start.
+        message = f"{exc}. Tried {len(planner.WAITS_S) + 1} times. Continue later; finished chapters are kept"
+        raise ApplicationError(message, type="AgentBusy", non_retryable=True) from exc
     except AgentOutputInvalid as exc:
         raise ApplicationError(str(exc), type="AgentOutputInvalid") from exc
     finally:
@@ -88,10 +146,16 @@ async def plan_chapter(project_id: str, chapter: int) -> dict:
     await store.log_event(
         pid, "plan", f"Chapter {chapter}: {len(scenes)} scenes, {len(findings)} open findings"
     )
-    return {
+    plan = {
         "scenes": [s.model_dump(mode="json") for s in scenes],
         "findings": [f.model_dump(mode="json") for f in findings],
     }
+    file = _plan_file(pid, members, len(cards))
+    file.parent.mkdir(parents=True, exist_ok=True)
+    part = file.with_suffix(f".{uuid.uuid4().hex[:8]}.part")
+    part.write_text(json.dumps(plan))
+    part.replace(file)
+    return plan
 
 
 @activity.defn

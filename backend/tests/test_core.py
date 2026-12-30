@@ -4,7 +4,7 @@ import pytest
 from pydantic import ValidationError
 
 from rendermind import captions, planner, produce, render, sources, voice
-from rendermind.agents import AgentOutputInvalid, Attempt
+from rendermind.agents import AgentBusy, AgentOutputInvalid, AgentUnavailable, Attempt
 from rendermind.policy import Provider
 from rendermind.schemas import Cue, Host, Hub, Tokens
 
@@ -145,3 +145,32 @@ def test_mouth_opens_on_vowels_and_closes_on_m_and_in_pauses():
     assert at[round(voice.LEAD_S + 0.2, 3)][0] > 0.6
     assert at[round(voice.LEAD_S + 0.35, 3)] == list(voice.REST)
     assert [k[0] for k in track] == sorted(k[0] for k in track)
+
+
+def test_a_busy_agent_is_called_again_and_every_failure_is_recorded(cards, monkeypatch):
+    answers = [AgentBusy("529"), AgentBusy("529"), attempt({"issues": []})]
+    seen = []
+
+    def codex(prompt, schema):
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(planner, "WAITS_S", (0, 0))
+    monkeypatch.setattr(planner, "ask_codex", codex)
+    assert planner.review_scenes([], [], lambda role, a, outcome: seen.append(outcome)) == []
+    assert seen == ["failed: 529", "failed: 529", "valid"]
+
+
+def test_a_signed_out_agent_is_not_called_again(cards, monkeypatch):
+    calls = []
+
+    def codex(prompt, schema):
+        calls.append(1)
+        raise AgentUnavailable("signed out")
+
+    monkeypatch.setattr(planner, "ask_codex", codex)
+    with pytest.raises(AgentUnavailable):
+        planner.review_scenes([], [], lambda *a: None)
+    assert len(calls) == 1
