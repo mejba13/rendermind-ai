@@ -9,14 +9,14 @@ import { HarnessGraph } from "@/components/harness-graph";
 import { RenderProgress } from "@/components/render-progress";
 import { useStudio } from "@/components/shell";
 import { DemoBadge, Loading, PageHead, Panel, Problem, Segmented, StageLabel, StateLabel } from "@/components/ui";
-import { duration, type Project } from "@/lib/api";
+import { duration, type Learned, type Project, sentence } from "@/lib/api";
 import { lifecycle, nextStep, ROLES, RUNNERS, runsOf, type State } from "@/lib/pipeline";
 import { useApi } from "@/lib/use-api";
 import { featured, useProject } from "@/lib/use-project";
 
 /** Opens on the role that is working, or on the one that waits for a person. */
 function busiest(p: Project): string {
-  const order: State[] = ["working", "stopped", "yours"];
+  const order: State[] = ["working", "stopped", "yours", "paused"];
   for (const state of order) {
     const found = ROLES.find((r) => r.state(p) === state);
     if (found) return found.id;
@@ -87,14 +87,14 @@ function Board({ project, picked, onPick }: { project: Project; picked: string; 
       <section aria-label="Orchestration" className="panel p-5 md:p-6">
         <div className="mb-6 flex flex-col justify-between gap-x-10 gap-y-3 lg:flex-row lg:items-end">
           <div className="min-w-0">
-            <h2 className="font-display text-2xl font-semibold">
+            <h2 className="title">
               <Link href={`/projects/${project.id}`} className="hover:underline hover:underline-offset-4">
                 {project.title}
               </Link>{" "}
               {project.demo && <DemoBadge />}
             </h2>
             <p className="mt-1">
-              <StageLabel stage={project.stage} />
+              <StageLabel stage={project.stage} paused={project.paused} />
               <span className="text-soft">. {nextStep(project)}</span>
             </p>
           </div>
@@ -111,16 +111,17 @@ function Board({ project, picked, onPick }: { project: Project; picked: string; 
       </section>
       {project.stage === "rendering" && <RenderProgress project={project} />}
       <SignIns />
+      <Lessons />
       <div className="grid items-start gap-5 xl:grid-cols-2">
-        <Panel title="Agent runs">
-          <AgentRuns attempts={project.attempts} />
-        </Panel>
         <div className="space-y-5">
+          <Panel title="Agent runs">
+            <AgentRuns attempts={project.attempts} />
+          </Panel>
           <Panel title="Outputs">
             <Artifacts project={project} />
           </Panel>
-          <Log project={project} />
         </div>
+        <Log project={project} />
       </div>
     </>
   );
@@ -145,7 +146,7 @@ function RoleDetail({ project, id }: { project: Project; id: string }) {
   return (
     <div aria-live="polite" className="mt-6 grid gap-x-10 gap-y-4 border-t border-line pt-5 lg:grid-cols-[20rem_1fr]">
       <div>
-        <h3 className="text-lg font-semibold">{role.name}</h3>
+        <h3 className="section-title">{role.name}</h3>
         <p className="mt-1">
           <StateLabel state={role.state(project)} />
         </p>
@@ -160,6 +161,35 @@ function RoleDetail({ project, id }: { project: Project; id: string }) {
         ))}
       </dl>
     </div>
+  );
+}
+
+/** Feedback from earlier checks. It changes the next prompt, and nothing else. */
+function Lessons() {
+  const { data } = useApi<Learned>("/learning", 60000);
+  if (!data) return null;
+  return (
+    <Panel title="What the agents learned">
+      <p className="max-w-[70ch] text-soft">
+        {data.checks === 0
+          ? "No fact check has run yet."
+          : `${data.clean} of the last ${data.checks} fact checks found no problem. When the same kind of mistake comes back, its advice goes into the next plan. No model is trained.`}
+      </p>
+      {data.checks > 0 && data.notes.length === 0 && <p className="mt-3">No repeated mistake is recorded yet. Notes appear here after new videos are planned.</p>}
+      {data.notes.length > 0 && (
+        <dl className="mt-5 grid gap-x-10 gap-y-5 md:grid-cols-2">
+          {data.notes.map((n) => (
+            <div key={n.kind} className="border-t border-line/60 pt-4">
+              <dt className="flex justify-between gap-4 font-medium">
+                {n.title}
+                <span className="shrink-0 font-normal text-soft tabular-nums">{n.count} times</span>
+              </dt>
+              <dd className="mt-1 max-w-[60ch] text-soft">{n.advice}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </Panel>
   );
 }
 
@@ -215,7 +245,7 @@ function Log({ project }: { project: Project }) {
             <time dateTime={e.at} className="text-sm leading-6 text-soft tabular-nums">
               {new Date(e.at).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
             </time>
-            <span className={`break-words ${e.kind === "failure" ? "text-rose" : ""}`}>{e.message}</span>
+            <span className={`break-words ${e.kind === "failure" ? "text-rose" : ""}`}>{sentence(e.message)}</span>
           </li>
         ))}
       </ol>

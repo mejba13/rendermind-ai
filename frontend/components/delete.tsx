@@ -49,7 +49,7 @@ export function DeleteButton({ project, onDeleted, className = "button-quiet gap
         aria-labelledby={`delete-${project.id}`}
         className="panel m-auto w-[min(30rem,calc(100vw-2rem))] p-6 text-left text-base whitespace-normal text-text backdrop:bg-ink/85"
       >
-        <h2 id={`delete-${project.id}`} className="font-display text-xl font-semibold break-words">
+        <h2 id={`delete-${project.id}`} className="title">
           Delete “{project.title}”?
         </h2>
         <p className="mt-2 text-soft">

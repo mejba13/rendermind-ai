@@ -20,7 +20,7 @@ function drawBrand(ctx: CanvasRenderingContext2D, image: HTMLImageElement, font:
   }
 }
 
-async function draw(canvas: HTMLCanvasElement, title: string) {
+async function draw(canvas: HTMLCanvasElement, title: string, words?: string | null) {
   if (!source) {
     source = new Image();
     source.src = "/mejba-original.png";
@@ -52,7 +52,7 @@ async function draw(canvas: HTMLCanvasElement, title: string) {
 
   const part = title.match(/^(.+), part (\d+) of (\d+)$/i);
   drawBrand(ctx, logo, font, part);
-  drawTitle(ctx, part?.[1] ?? title, font);
+  drawTitle(ctx, words || (part?.[1] ?? title), font);
 
   ctx.fillStyle = "#140b29";
   ctx.fillRect(0, 818, 1920, 262);
@@ -79,7 +79,7 @@ function drawTitle(ctx: CanvasRenderingContext2D, title: string, font: string) {
   ctx.translate(84, 497);
   for (let size = 164; size >= 60; size -= 4) {
     ctx.font = `700 ${size}px ${font}`;
-    ctx.letterSpacing = `${-0.025 * size}px`;
+    ctx.letterSpacing = `${-0.008 * size}px`;
     const lines = [""];
     for (const word of words) {
       const last = lines.length - 1;
@@ -99,7 +99,7 @@ function drawTitle(ctx: CanvasRenderingContext2D, title: string, font: string) {
 }
 
 /** The thumbnail as a player poster, so a video never shows a blank picture before it plays. */
-export function usePoster(title: string | undefined) {
+export function usePoster(title: string | undefined, words?: string | null) {
   const [poster, setPoster] = useState<{ title: string; url: string }>();
   useEffect(() => {
     if (!title) return;
@@ -107,18 +107,20 @@ export function usePoster(title: string | undefined) {
     const canvas = document.createElement("canvas");
     canvas.width = 1280;
     canvas.height = 720;
-    draw(canvas, title)
+    draw(canvas, title, words)
       .then(() => current && setPoster({ title, url: canvas.toDataURL("image/jpeg", 0.9) }))
       .catch(() => undefined); // Without a poster the player shows the first frame.
     return () => {
       current = false;
     };
-  }, [title]);
+  }, [title, words]);
   return poster && poster.title === title ? poster.url : undefined;
 }
 
-export function BrandedCover({ title, onExport, onError }: {
+/** `words` are the few thumbnail words an agent wrote. Without them the cover shows the title. */
+export function BrandedCover({ title, words, onExport, onError }: {
   title: string;
+  words?: string | null;
   onExport?: (url: string) => void;
   onError?: (error: unknown) => void;
 }) {
@@ -129,16 +131,16 @@ export function BrandedCover({ title, onExport, onError }: {
     const observer = new IntersectionObserver(([entry]) => {
       if (!entry.isIntersecting) return;
       observer.disconnect();
-      void draw(canvas, title).then(() => {
+      void draw(canvas, title, words).then(() => {
         if (ref.current === canvas) onExport?.(canvas.toDataURL("image/jpeg", 0.95));
       }).catch(error => {
         if (ref.current === canvas) onError?.(error);
       });
-    });
+    }, { rootMargin: "800px" });
     observer.observe(canvas);
     return () => observer.disconnect();
-  }, [title, onExport, onError]);
+  }, [title, words, onExport, onError]);
   return (
-    <canvas key={title} ref={ref} width={full ? 1920 : 768} height={full ? 1080 : 432} className="block aspect-video w-full bg-[#39126b]" role="img" aria-label={`${title} — Engr Mejba Ahmed, AI Engineer & Software Engineer, https://www.mejba.me/`} />
+    <canvas key={`${title} ${words}`} ref={ref} width={full ? 1920 : 768} height={full ? 1080 : 432} className="block aspect-video w-full bg-[#39126b]" role="img" aria-label={`${title} — Engr Mejba Ahmed, AI Engineer & Software Engineer, https://www.mejba.me/`} />
   );
 }

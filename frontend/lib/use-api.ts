@@ -11,7 +11,8 @@ export function useApi<T>(path: string | null, every?: number) {
     if (!path) return;
     try {
       const data = await api<T>(path);
-      setState({ path, data, error: "" });
+      // Most polls bring the same answer. Keeping the old object then saves drawing the page again.
+      setState((old) => (old.path === path && !old.error && JSON.stringify(old.data) === JSON.stringify(data) ? old : { path, data, error: "" }));
     } catch (e) {
       // Old data stays on screen, next to the error, so one missed poll does not empty the page.
       setState((old) => ({ path, data: old.path === path ? old.data : null, error: message(e) }));

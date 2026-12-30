@@ -71,14 +71,14 @@ export default function Thumbnails() {
       {planned?.length === 0 && <p className="panel p-8 text-soft">No pictures yet. They appear after a production plans its storyboard.</p>}
       {!project && planned?.length !== 0 && !error && !listError && <Loading label="pictures" className="h-96" />}
       {project && !shown && <p className="panel p-8 text-soft">This production has no storyboard yet.</p>}
-      {project && <ThumbnailPreview key={project.title} title={project.title} />}
+      {project && <ThumbnailPreview key={project.id} title={project.title} words={project.storyboard?.content.package?.thumbnail} />}
       {project && shown && (
         <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_27rem]">
           <section className="panel p-4 md:p-5 xl:sticky xl:top-4">
             <Cover project={project} scene={shown.id} version={project.storyboard!.digest} className="aspect-video w-full rounded-xl" />
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-lg font-semibold">{shown.title}</h2>
+                <h2 className="section-title">{shown.title}</h2>
                 <p className="text-sm text-soft">{shown.id === primary?.id ? `Dashboard frame for ${project.title}` : "Not selected"}</p>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -124,16 +124,16 @@ export default function Thumbnails() {
   );
 }
 
-function ThumbnailPreview({ title }: { title: string }) {
+function ThumbnailPreview({ title, words }: { title: string; words?: string }) {
   const [url, setUrl] = useState("");
   const [error, setError] = useState<unknown>(null);
   return (
     <section className="panel grid items-center gap-5 p-5 md:grid-cols-2">
       <div className="overflow-hidden rounded-xl">
-        <BrandedCover title={title} onExport={setUrl} onError={setError} />
+        <BrandedCover title={title} words={words} onExport={setUrl} onError={setError} />
       </div>
       <div>
-        <h2 className="text-xl font-semibold">{title}</h2>
+        <h2 className="section-title">{title}</h2>
         <p className="mt-1 mb-4 text-sm text-soft">Projects and Videos cover · 1920 × 1080 JPEG</p>
         <div className="flex flex-wrap gap-3">
           <AvatarPreview />
@@ -172,7 +172,7 @@ function AvatarPreview() {
         className="panel m-auto w-[min(72rem,calc(100vw-2rem))] max-w-none overflow-y-auto text-text backdrop:bg-black/80"
       >
         <div className="flex items-center justify-between gap-3 px-5 py-3">
-          <h2 id="avatar-heading" className="text-xl font-semibold">Sample video</h2>
+          <h2 id="avatar-heading" className="section-title">Sample video</h2>
           <button className="button-quiet" aria-label="Close preview" onClick={() => dialog.current?.close()}>
             <X aria-hidden className="size-5" />
           </button>
@@ -186,7 +186,7 @@ function AvatarPreview() {
         {failed && <Problem>Could not load the sample. Close the preview and try again.</Problem>}
         <div className="flex flex-wrap items-center justify-between gap-4 p-5">
           <div>
-            <p className="text-lg font-semibold">Engr Mejba Ahmed</p>
+            <p className="section-title">Engr Mejba Ahmed</p>
             <p className="text-soft">AI Engineer &amp; Software Engineer</p>
           </div>
           <div className="space-y-2">

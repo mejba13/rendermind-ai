@@ -116,7 +116,7 @@ export function Screenplay({ project, read, onRead, onSaved }: { project: Projec
                   </article>
                 ) : (
                   <header key={s.id} className="pb-3">
-                    <h2 className="font-display text-2xl font-semibold">{s.title}</h2>
+                    <h2 className="title">{s.title}</h2>
                     <p className="mt-1.5 leading-relaxed">{s.narration}</p>
                   </header>
                 ),

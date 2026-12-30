@@ -93,7 +93,7 @@ function Detail({ source }: { source: SourceRow }) {
   ];
   return (
     <section className="panel min-w-0 p-5 md:p-6">
-      <h2 className="font-display text-2xl font-semibold break-words">{source.filename}</h2>
+      <h2 className="title">{source.filename}</h2>
       <dl className="mt-4 grid grid-cols-[6rem_1fr] gap-x-4 gap-y-1">
         {facts.map(([k, v]) => (
           <div key={k} className="contents">
@@ -118,7 +118,7 @@ function Detail({ source }: { source: SourceRow }) {
           {chapters.length === 0 && <p className="mt-6 text-soft">No term matches.</p>}
           {chapters.map((c) => (
             <details key={c.number} open={!!words || c === chapters[0]} className="group mt-4 border-t border-line pt-4">
-              <summary className="cursor-pointer text-lg font-semibold">
+              <summary className="cursor-pointer section-title">
                 {c.title || "Terms"} <span className="text-base font-normal text-soft">{c.terms.length} terms</span>
               </summary>
               <dl className="mt-3 space-y-4">

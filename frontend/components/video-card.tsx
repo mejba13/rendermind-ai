@@ -22,6 +22,7 @@ const STATUS: Record<VideoStatus, { state: State; words: string }> = {
 /** Work that waits for a person is in progress, but nothing is running, so the live beam stays off. */
 export function VideoStatusLabel({ video }: { video: VideoRow }) {
   if (video.status === "in_progress" && video.pending.length > 0) return <StateLabel state="yours">Plan not approved</StateLabel>;
+  if (video.status === "in_progress" && video.paused) return <StateLabel state="paused" />;
   const { state, words } = STATUS[video.status];
   return <StateLabel state={state}>{words}</StateLabel>;
 }
@@ -86,7 +87,7 @@ export function VideoActions({ video, onDeleted }: { video: VideoRow; onDeleted?
 }
 
 export function Thumb({ video, onPlay, small }: { video: VideoRow; onPlay: (v: VideoRow) => void; small?: boolean }) {
-  const picture = !small ? <BrandedCover title={video.title} /> : <Cover project={video} scene={video.cover} version={video.digest} className="absolute inset-0 size-full" />;
+  const picture = !small ? <BrandedCover title={video.title} words={video.thumbnail} /> : <Cover project={video} scene={video.cover} version={video.digest} className="absolute inset-0 size-full" />;
   if (!video.file) {
     return <div className="relative aspect-video overflow-hidden">{picture}</div>;
   }
@@ -108,7 +109,7 @@ export function Thumb({ video, onPlay, small }: { video: VideoRow; onPlay: (v: V
 
 export function VideoDialog({ video, onClose }: { video: VideoRow | null; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const poster = usePoster(video?.title);
+  const poster = usePoster(video?.title, video?.thumbnail);
   useEffect(() => {
     if (video) dialog.current?.showModal();
   }, [video]);
@@ -120,7 +121,7 @@ export function VideoDialog({ video, onClose }: { video: VideoRow | null; onClos
       </video>
       <div className="flex flex-wrap items-center justify-between gap-4 p-4 md:px-6">
         <div>
-          <h2 className="text-lg font-semibold">
+          <h2 className="section-title">
             {video.title} {video.demo && <DemoBadge />}
           </h2>
           <p className="text-sm text-soft">

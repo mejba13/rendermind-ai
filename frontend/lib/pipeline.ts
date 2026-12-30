@@ -1,10 +1,11 @@
 import type { Attempt, Project } from "@/lib/api";
 
-export type State = "done" | "working" | "waiting" | "yours" | "stopped" | "planned" | "unknown";
+export type State = "done" | "working" | "paused" | "waiting" | "yours" | "stopped" | "planned" | "unknown";
 
 export const STATE_WORDS: Record<State, string> = {
   done: "Done",
   working: "Working",
+  paused: "Paused",
   waiting: "Not started",
   yours: "Not approved",
   stopped: "Stopped",
@@ -39,7 +40,7 @@ function stepState(p: Project, step: number): State {
   if (step > now || p.stage === "created") return "waiting";
   if (isStopped(p)) return "stopped";
   if (p.stage.startsWith("awaiting")) return "yours";
-  return p.paused ? "waiting" : "working";
+  return p.paused ? "paused" : "working";
 }
 
 /** A demo has results but no record of who made or approved them, so those steps never claim to be done. */
@@ -49,12 +50,13 @@ function onRecord(state: State, record: boolean): State {
 const hasRuns = (p: Project, role: string) => p.attempts.some((a) => a.role === role);
 const planApproved = (p: Project) => (p.gates.screenplay.approved && p.gates.storyboard.approved) || p.approvals.some((a) => a.kind !== "final" && a.decision === "approved");
 
-/** While scenes render, the frame count tells the voice and the picture apart. */
+/** The frame count tells the voice and the picture apart. A pause lets scenes that already started finish. */
 function sceneState(p: Project, part: "voice" | "picture"): State {
   const state = stepState(p, 3);
-  if (state !== "working") return state;
+  if (state !== "working" && state !== "paused") return state;
   const busy = p.renders.some((r) => r.status === "rendering" && (part === "voice" ? r.total === 0 : r.total > 0));
-  return busy ? "working" : "waiting";
+  if (busy) return "working";
+  return state === "paused" ? "paused" : "waiting";
 }
 
 export type Runner = "claude_cli" | "codex_cli" | "local" | "person" | "none";
@@ -131,12 +133,23 @@ export const ROLES: Role[] = [
     output: board,
   },
   {
+    id: "packaging",
+    name: "Title",
+    runner: "claude_cli",
+    job: "Writes the opening line, the closing line, the thumbnail words and the YouTube text.",
+    tool: "Claude Code, once for each video",
+    needs: ["knowledge"],
+    attempts: "packaging",
+    state: (p) => onRecord(stepState(p, 0), hasRuns(p, "packaging")),
+    output: (p) => p.storyboard?.content.package?.thumbnail ?? null,
+  },
+  {
     id: "fact-check",
     name: "Fact check",
     runner: "codex_cli",
-    job: "Checks every explanation and picture. Problems go back to Claude for up to two repairs.",
+    job: "Checks every explanation, picture and title. Problems go back to Claude for up to two repairs.",
     tool: "Codex, a different provider from the planner",
-    needs: ["screenplay", "storyboard"],
+    needs: ["screenplay", "storyboard", "packaging"],
     attempts: "fact-check",
     state: (p) => onRecord(stepState(p, 0), hasRuns(p, "fact-check")),
     output: (p) => {

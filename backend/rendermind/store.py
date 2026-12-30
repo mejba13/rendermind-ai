@@ -128,7 +128,8 @@ async def _auto_approve(
             note=note,
         )
     )
-    db.add(Event(project_id=project_id, kind="approval", message=f"{kind} approved automatically. {note}"))
+    what = "final video" if kind == "final" else kind
+    db.add(Event(project_id=project_id, kind="approval", message=f"{what} approved automatically. {note}"))
 
 
 async def auto_approve_plan(project_id: uuid.UUID) -> None:

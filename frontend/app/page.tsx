@@ -1,257 +1,303 @@
 "use client";
 
-import { Plus } from "lucide-react";
+import { ArrowRight, Plus } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { Cover } from "@/components/cover";
-import { Filmstrip } from "@/components/filmstrip";
 import { HarnessLanes } from "@/components/harness-graph";
-import { Pipeline } from "@/components/pipeline";
+import { Screening } from "@/components/screening";
 import { SYSTEMS, useStudio } from "@/components/shell";
-import { DemoBadge, Loading, PageHead, Panel, Problem, StageLabel } from "@/components/ui";
+import { Timeline } from "@/components/timeline";
+import { DemoBadge, Loading, PageHead, Problem, StageLabel } from "@/components/ui";
 import { VideoCard, VideoDialog } from "@/components/video-card";
-import { ago, type Gate, type Overview, type Project, type ProjectRow, type VideoRow } from "@/lib/api";
-import { nextStep } from "@/lib/pipeline";
+import { ago, duration, type Gate, type Overview, type Project, type ProjectRow, sentence, seriesPart, type VideoRow } from "@/lib/api";
+import { reached, STEPS } from "@/lib/pipeline";
 import { useApi } from "@/lib/use-api";
 import { featured, useProject } from "@/lib/use-project";
 
 const GATES: Record<Gate, string> = { screenplay: "Read the screenplay", storyboard: "Look at the storyboard", final: "Watch the video" };
 const viewOf = (gate: Gate) => (gate === "final" ? "video" : gate);
 
-function headline(counts: Overview["counts"] | undefined): string {
-  if (!counts) return "Studio";
-  if (counts.projects === 0) return "Turn your first lesson into a video";
-  if (counts.active) return counts.active === 1 ? "One production is running" : `${counts.active} productions are running`;
-  if (counts.pending) return counts.pending === 1 ? "One decision is waiting for you" : `${counts.pending} decisions are waiting for you`;
-  return "Nothing is waiting for you";
+/** What matters most right now, in one line. */
+function headline(projects: ProjectRow[] | null, counts: Overview["counts"] | undefined): string {
+  if (!projects || !counts) return "Studio";
+  if (projects.length === 0) return "Turn your first lesson into a video";
+  if (counts.pending) return counts.pending === 1 ? "One decision needs you" : `${counts.pending} decisions need you`;
+  if (counts.stopped) return counts.stopped === 1 ? "One video has stopped" : `${counts.stopped} videos have stopped`;
+  const rendering = projects.filter((p) => p.stage === "rendering");
+  if (rendering.length > 0 && rendering.length === counts.active && rendering.every((p) => p.paused)) return "Rendering is paused";
+  if (counts.active) return counts.active === 1 ? "One video is in production" : `${counts.active} videos are in production`;
+  return "Everything is finished";
+}
+
+function lead(projects: ProjectRow[] | null, overview: Overview | null): string {
+  if (!projects || !overview) return "";
+  if (projects.length === 0) return "Paste a lesson. The agents write it, check it and film it.";
+  const rendering = projects.filter((p) => p.stage === "rendering");
+  if (rendering.length > 0 && rendering.every((p) => p.paused)) return "No new scene starts until you resume. Finished scenes are kept.";
+  return overview.auto_approve ? "Work that passes every check continues without you." : "You approve the plan and the finished video.";
 }
 
 export default function Dashboard() {
   const { projects, error } = useStudio();
   const { data: overview, error: overviewError } = useApi<Overview>("/overview", 5000);
-  const { data: videos } = useApi<VideoRow[]>("/videos", 10000);
+  const { data: videos } = useApi<VideoRow[]>("/videos", 15000);
   const main = projects ? featured(projects) : undefined;
   const { project } = useProject(main?.id ?? null);
   const [playing, setPlaying] = useState<VideoRow | null>(null);
   const made = videos?.filter((v) => v.file).slice(0, 3) ?? [];
   const waiting = projects?.filter((p) => !p.demo).flatMap((p) => p.pending.map((gate) => ({ p, gate }))) ?? [];
+  const paused = new Set(projects?.filter((p) => p.paused).map((p) => p.id));
 
   return (
-    <div className="space-y-5">
-      <PageHead
-        title={headline(overview?.counts)}
-        actions={
-          <>
-            <Link href="/harness" className="button-quiet">
-              View harness
-            </Link>
-            <Link href="/new" className="button-main gap-2">
+    <div className="space-y-14 lg:space-y-18">
+      <div className="space-y-7">
+        <PageHead
+          title={headline(projects, overview?.counts)}
+          actions={
+            <Link href="/new" className="button-main gap-2 md:hidden">
               <Plus aria-hidden className="size-5" /> New production
             </Link>
-          </>
-        }
-      >
-        You approve every step before a lesson becomes a 4K video.
-      </PageHead>
-
-      {(error || overviewError) && <Problem>{error || overviewError}</Problem>}
-      {projects === null && !error && <Loading label="your productions" className="h-96" />}
-      {main && <Feature row={main} project={project} />}
-      {overview && <Counts counts={overview.counts} />}
-
-      {project && (
-        <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_21rem]">
-          <Panel title="Harness" more={{ href: `/harness?project=${project.id}`, label: "Open the control room" }}>
-            <HarnessLanes project={project} />
-          </Panel>
-          <div className="flex flex-col gap-5">
-            <Panel title="Waiting for you" more={{ href: "/approvals", label: "All approvals" }}>
-              {waiting.length === 0 && <p className="text-soft">Nothing to review right now.</p>}
-              <ul className="space-y-1">
-                {waiting.slice(0, 5).map(({ p, gate }) => (
-                  <li key={`${p.id}-${gate}`}>
-                    <Link href={`/projects/${p.id}?view=${viewOf(gate)}`} className="-mx-2 grid grid-cols-[4.5rem_1fr] items-center gap-3 rounded-xl p-2 hover:bg-raised">
-                      <Cover project={p} scene={p.cover} version={p.digest} className="aspect-video w-full rounded-md" />
-                      <span className="min-w-0">
-                        <span className="block font-medium">{GATES[gate]}</span>
-                        <span className="block truncate text-sm text-soft">{p.title}</span>
-                      </span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </Panel>
-            {overview && <Queue queue={overview.queue} />}
+          }
+        >
+          {lead(projects, overview)}
+        </PageHead>
+        {(error || overviewError) && <Problem>{error || overviewError}</Problem>}
+        {waiting.length > 0 && <Waiting items={waiting} />}
+        {projects === null && !error && <Loading label="your productions" className="aspect-video lg:w-2/3" />}
+        {projects && projects.length > 0 && <Glance projects={projects} overview={overview} videos={videos} />}
+        {main && (
+          <div className="grid gap-x-10 gap-y-12 pt-3 lg:grid-cols-12">
+            <div className="min-w-0 lg:col-span-7 xl:col-span-8">
+              <Now row={main} project={project} />
+            </div>
+            <div className="min-w-0 lg:col-span-5 xl:col-span-4">
+              <Section title="Activity">{overview ? <Activity events={overview.events} /> : <Loading label="the activity" />}</Section>
+            </div>
           </div>
-        </div>
+        )}
+      </div>
+
+      {overview && overview.queue.length > 0 && (
+        <Section title="Render timeline" more={{ href: "/projects?show=active", label: "All running projects" }}>
+          <Timeline tracks={overview.queue} paused={paused} />
+        </Section>
       )}
 
       {made.length > 0 && (
-        <section>
-          <div className="mt-8 mb-4 flex items-baseline justify-between gap-4">
-            <h2 className="text-lg font-semibold">Newest videos</h2>
-            <Link href="/videos" className="text-sm text-soft underline-offset-4 hover:text-text hover:underline">
-              Open the video library
-            </Link>
-          </div>
-          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+        <Section title="Ready to watch" more={{ href: "/videos", label: "Video library" }}>
+          <div className={`grid gap-6 sm:grid-cols-2 ${made.length > 2 ? "lg:grid-cols-3" : ""}`}>
             {made.map((v) => (
               <VideoCard key={v.id} video={v} onPlay={setPlaying} />
             ))}
           </div>
-        </section>
+        </Section>
       )}
 
-      {overview && projects && projects.length > 0 && (
-        <div className="grid items-start gap-5 lg:grid-cols-2 xl:grid-cols-3">
-          <Panel title="Recent projects" more={{ href: "/projects", label: "All projects" }}>
-            <ul className="divide-y divide-line/60">
-              {[...projects]
-                .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at))
-                .slice(0, 5)
-                .map((p) => (
-                  <li key={p.id} className="py-2.5 first:pt-0 last:pb-0">
-                    <Link href={`/projects/${p.id}`} className="font-medium hover:underline hover:underline-offset-4">
-                      {p.title}
-                    </Link>{" "}
-                    {p.demo && <DemoBadge />}
-                    <span className="flex flex-wrap justify-between gap-x-4 text-sm">
-                      <StageLabel stage={p.stage} />
-                      <span className="text-soft">{ago(p.updated_at)}</span>
-                    </span>
-                  </li>
-                ))}
-            </ul>
-          </Panel>
-          <Panel title="Activity">
-            <ol className="space-y-3">
-              {overview.events.slice(0, 7).map((e) => (
-                <li key={e.id} className="grid grid-cols-[4.75rem_1fr] gap-3">
-                  <time dateTime={e.at} className="text-sm leading-6 text-soft">
-                    {ago(e.at)}
-                  </time>
-                  <span className="min-w-0">
-                    <span className={`block break-words ${e.kind === "failure" ? "text-rose" : ""}`}>{e.message}</span>
-                    <Link href={`/projects/${e.project_id}?view=activity`} className="block truncate text-sm text-soft hover:underline hover:underline-offset-4">
-                      {e.title}
-                    </Link>
-                  </span>
-                </li>
-              ))}
-            </ol>
-          </Panel>
+      {project && (
+        <Section title="The crew" more={{ href: `/harness?project=${project.id}`, label: "Open the harness" }}>
+          <HarnessLanes project={project} />
+        </Section>
+      )}
+
+      {projects && projects.length > 0 && (
+        <Section title="Studio" more={{ href: "/settings", label: "Settings" }}>
           <Systems />
-        </div>
+        </Section>
       )}
       <VideoDialog video={playing} onClose={() => setPlaying(null)} />
     </div>
   );
 }
 
-function Feature({ row, project }: { row: ProjectRow; project: Project | null }) {
-  const gate = row.pending[0];
-  const href = gate ? `/projects/${row.id}?view=${viewOf(gate)}` : `/projects/${row.id}`;
+function Section({ title, more, children }: { title: string; more?: { href: string; label: string }; children: React.ReactNode }) {
   return (
-    <section aria-label="Main production" className="panel overflow-hidden">
-      <div className="relative">
-        <div className="lg:absolute lg:inset-y-0 lg:right-0 lg:w-[62%]">
-          <Cover project={row} scene={row.cover} version={row.digest} className="aspect-video w-full lg:aspect-auto lg:h-full" />
-          <div aria-hidden className="absolute inset-0 hidden bg-linear-to-r from-panel via-panel/35 to-transparent to-70% lg:block" />
-        </div>
-        <div className="relative p-5 md:p-8 lg:flex lg:min-h-80 lg:w-[42%] lg:flex-col lg:justify-center">
-          <h2 className="font-display text-4xl leading-tight font-semibold text-balance">
-            {row.title} {row.demo && <DemoBadge />}
-          </h2>
-          <p className="mt-3 text-lg">
-            <StageLabel stage={row.stage} />
-          </p>
-          <p className="mt-1 max-w-[45ch] text-soft">{project ? nextStep(project) : "Loading this production"}</p>
-          <div className="mt-6 flex flex-wrap gap-2">
-            <Link href={href} className="button-main">
-              {gate ? GATES[gate] : "Open production"}
-            </Link>
-          </div>
-        </div>
-      </div>
-      <div className="space-y-5 p-5 md:px-8 md:pb-7">
-        {project ? (
-          <>
-            <Filmstrip project={project} />
-            <Pipeline project={project} />
-          </>
-        ) : (
-          <div className="h-28" />
+    <section className="min-w-0">
+      <div className="mb-5 flex items-baseline justify-between gap-4">
+        <h2 className="title">{title}</h2>
+        {more && (
+          <Link href={more.href} className="text-link shrink-0 text-soft hover:text-text">
+            {more.label}
+          </Link>
         )}
       </div>
+      {children}
     </section>
   );
 }
 
-const COUNTS: { key: keyof Overview["counts"]; label: string; href: string; tone?: string }[] = [
-  { key: "projects", label: "Projects", href: "/projects" },
-  { key: "active", label: "Running now", href: "/projects?show=active", tone: "text-ember" },
-  { key: "queued", label: "Scenes in the queue", href: "/harness" },
-  { key: "videos", label: "Finished videos", href: "/videos?show=completed" },
-  { key: "pending", label: "Waiting for you", href: "/approvals", tone: "text-amber" },
-  { key: "stopped", label: "Stopped by a problem", href: "/projects?show=stopped", tone: "text-rose" },
-];
-
-function Counts({ counts }: { counts: Overview["counts"] }) {
+/** The studio in four figures. Every figure opens the list behind it. */
+function Glance({ projects, overview, videos }: { projects: ProjectRow[]; overview: Overview | null; videos: VideoRow[] | null }) {
+  if (!overview || !videos) return <Loading label="the summary" className="h-36" />;
+  const { counts, queue, auto_approve } = overview;
+  const done = queue.reduce((n, t) => n + t.done, 0);
+  const total = queue.reduce((n, t) => n + t.total, 0);
+  const seconds = videos.reduce((n, v) => n + (v.file?.seconds ?? 0), 0);
+  const paused = projects.filter((p) => p.paused).length;
   return (
-    <ul aria-label="Studio totals" className="panel grid grid-cols-2 gap-y-5 p-5 sm:grid-cols-3 md:p-6 xl:grid-cols-6">
-      {COUNTS.map((c) => (
-        <li key={c.key} className="px-1 xl:border-l xl:border-line xl:pl-5 xl:first:border-0 xl:first:pl-1">
-          <Link href={c.href} className="group block">
-            <span className={`block font-display text-3xl font-semibold ${counts[c.key] ? (c.tone ?? "") : "text-soft"}`}>{counts[c.key]}</span>
-            <span className="block text-sm text-soft group-hover:text-text">{c.label}</span>
+    <section aria-label="At a glance" className="panel grid grid-cols-3 divide-line/60 lg:grid-cols-[minmax(0,2fr)_repeat(3,minmax(0,1fr))] lg:divide-x">
+      <Link href="/harness" className="col-span-3 flex flex-col p-5 transition-colors hover:bg-raised/60 max-lg:border-b max-lg:border-line/60 lg:col-span-1">
+        <Figure value={total ? String(done) : "0"} of={total ? `of ${total}` : undefined} name="Scenes rendered" />
+        <Reel tracks={queue} />
+      </Link>
+      <Stat href="/videos?show=completed" value={counts.videos} name="Ready to watch" note={seconds ? `${duration(seconds)} of film` : "No finished film yet"} />
+      <Stat href="/projects?show=active" value={counts.active} name="In production" note={counts.active === 0 ? "Nothing is running" : paused === counts.active ? "All paused" : paused ? `${paused} paused` : "Running now"} />
+      <Stat href="/approvals" value={counts.pending} name="Waiting for you" note={auto_approve ? "Approval is automatic" : "You approve each step"} urgent={counts.pending > 0} />
+    </section>
+  );
+}
+
+function Figure({ value, of, name, urgent }: { value: string; of?: string; name: string; urgent?: boolean }) {
+  return (
+    <span className="flex flex-col-reverse">
+      <span className={`headline ${urgent ? "text-amber" : ""}`}>
+        {value} {of && <span className="text-[0.5em] tracking-normal text-soft">{of}</span>}
+      </span>
+      <span className="mb-1.5 font-medium">{name}</span>
+    </span>
+  );
+}
+
+function Stat({ href, value, name, note, urgent }: { href: string; value: number; name: string; note: string; urgent?: boolean }) {
+  return (
+    <Link href={href} className="flex flex-col p-4 transition-colors hover:bg-raised/60 max-lg:not-last:border-r max-lg:border-line/60 sm:p-5">
+      <Figure value={String(value)} name={name} urgent={urgent} />
+      <span className="mt-auto pt-3 text-sm text-soft">{note}</span>
+    </Link>
+  );
+}
+
+/** All waiting work as one reel. The width of a piece is the length of that video. */
+function Reel({ tracks }: { tracks: Overview["queue"] }) {
+  if (tracks.length === 0) return <span className="mt-auto pt-3 text-sm text-soft">No scene is waiting</span>;
+  return (
+    <span aria-hidden className="mt-auto flex h-9 gap-[3px] pt-4">
+      {tracks.map((t) => {
+        const live = t.active.reduce((n, a) => n + (a.total ? a.done / a.total : 0), 0);
+        return (
+          <span key={t.project_id} title={t.title} style={{ flexGrow: t.total }} className="flex min-w-1 basis-0 overflow-hidden rounded-[2px] bg-line/70">
+            <span className="bg-clay" style={{ width: `${(t.done / t.total) * 100}%` }} />
+            <span className="beam" style={{ width: `${(live / t.total) * 100}%` }} />
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
+function Waiting({ items }: { items: { p: ProjectRow; gate: Gate }[] }) {
+  return (
+    <ul aria-label="Waiting for you" className="border-t border-amber/50">
+      {items.slice(0, 4).map(({ p, gate }) => (
+        <li key={`${p.id}-${gate}`}>
+          <Link href={`/projects/${p.id}?view=${viewOf(gate)}`} className="group grid grid-cols-[6rem_1fr_auto] items-center gap-5 border-b border-line/60 py-3 hover:bg-panel">
+            <Cover project={p} scene={p.cover} version={p.digest} className="aspect-video w-full rounded-md" />
+            <span className="min-w-0">
+              <span className="block font-medium">{GATES[gate]}</span>
+              <span className="block truncate text-soft">{p.title}</span>
+            </span>
+            <ArrowRight aria-hidden className="mr-2 size-5 text-amber transition-transform group-hover:translate-x-1" />
           </Link>
         </li>
       ))}
+      {items.length > 4 && (
+        <li className="pt-3">
+          <Link href="/approvals" className="text-link text-soft hover:text-text">
+            {items.length - 4} more
+          </Link>
+        </li>
+      )}
     </ul>
   );
 }
 
-function Queue({ queue }: { queue: Overview["queue"] }) {
+/** The production to look at now: its film, then its state and the way in. */
+function Now({ row, project }: { row: ProjectRow; project: Project | null }) {
+  const gate = row.pending[0];
+  const part = seriesPart(row.title);
+  const facts = [part && `Part ${part.part} of ${part.of}`, row.scenes ? `${row.rendered} of ${row.scenes} scenes rendered` : "Not planned yet", project && `Step: ${STEPS[reached(project)]?.name ?? "Finished"}`].filter(Boolean);
   return (
-    <Panel title="Render queue" className="flex-1">
-      {queue.length === 0 && <p className="text-soft">Empty. A production joins the queue after you approve its plan.</p>}
-      <ul className="space-y-4">
-        {queue.map((q) => (
-          <li key={q.project_id}>
-            <Link href={`/projects/${q.project_id}`} className="font-medium hover:underline hover:underline-offset-4">
-              {q.title}
-            </Link>
-            <progress value={q.done} max={q.total || 1} aria-label={`${q.title}, scenes finished`} className="meter mt-2 h-1.5 w-full" />
-            <p className="mt-1 text-sm text-soft">
-              {q.done} of {q.total} finished, {q.active.length} rendering, {q.waiting} waiting
-              {q.failed > 0 && <span className="text-rose">, {q.failed} failed</span>}
-            </p>
-          </li>
-        ))}
-      </ul>
-    </Panel>
+    <section aria-label="Main production">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <div className="min-w-0">
+          <h2 className="title">
+            {part?.lesson ?? row.title} {row.demo && <DemoBadge />}
+          </h2>
+          <p className="mt-1.5 flex flex-wrap gap-x-5 gap-y-1 text-soft">
+            <StageLabel stage={row.stage} paused={row.paused} />
+            {facts.map((fact) => (
+              <span key={String(fact)}>{fact}</span>
+            ))}
+          </p>
+        </div>
+        <Link href={gate ? `/projects/${row.id}?view=${viewOf(gate)}` : `/projects/${row.id}`} className="button-quiet shrink-0">
+          {gate ? GATES[gate] : "Open production"}
+        </Link>
+      </div>
+      {project ? <Screening key={project.id} project={project} first={row.cover} /> : <Cover project={row} scene={row.cover} version={row.digest} eager className="aspect-video w-full rounded-lg" />}
+    </section>
+  );
+}
+
+const HOUR = 3_600_000;
+type Event = Overview["events"][number];
+
+/** The same step on many videos within an hour is one line, so eight pauses do not fill the page. */
+function grouped(events: Event[]) {
+  const groups: { first: Event; what: string; titles: Set<string> }[] = [];
+  for (const event of events) {
+    const what = sentence(event.message.split(". ")[0]);
+    const same = groups.find((g) => g.what === what && Date.parse(g.first.at) - Date.parse(event.at) < HOUR);
+    if (same) same.titles.add(event.title);
+    else groups.push({ first: event, what, titles: new Set([event.title]) });
+  }
+  return groups.slice(0, 7);
+}
+
+/** Parts of one series are counted, not listed. */
+function named(titles: Set<string>): string {
+  if (titles.size === 1) return [...titles][0];
+  const lessons = new Map<string, number>();
+  for (const title of titles) {
+    const lesson = seriesPart(title)?.lesson ?? title;
+    lessons.set(lesson, (lessons.get(lesson) ?? 0) + 1);
+  }
+  return [...lessons].map(([lesson, n]) => (n > 1 ? `${lesson}, ${n} parts` : lesson)).join(" and ");
+}
+
+function Activity({ events }: { events: Event[] }) {
+  return (
+    <ol className="border-t border-line/60">
+      {grouped(events).map(({ first: e, what, titles }) => (
+        <li key={e.id}>
+          <Link href={`/projects/${e.project_id}?view=activity`} className="grid grid-cols-[1fr_auto] gap-x-4 border-b border-line/60 py-2.5 transition-colors hover:bg-panel">
+            <span className={`font-medium break-words ${e.kind === "failure" ? "text-rose" : ""}`}>{what}</span>
+            <time dateTime={e.at} className="text-sm leading-6 text-soft tabular-nums">
+              {ago(e.at)}
+            </time>
+            <span className="col-span-2 truncate text-sm text-soft">{named(titles)}</span>
+          </Link>
+        </li>
+      ))}
+    </ol>
   );
 }
 
 function Systems() {
   const { health } = useStudio();
+  if (!health) return <p className="text-soft">Checking…</p>;
+  const rows = [
+    ...SYSTEMS.map((s) => ({ name: s.name, value: health[s.key] ? "Ready" : "Offline", ok: health[s.key] })),
+    { name: "Free disk space", value: `${Math.round(health.free_gb)} GB`, ok: health.free_gb >= 15 },
+  ];
   return (
-    <Panel title="System health" more={{ href: "/settings", label: "Settings" }}>
-      {!health && <p className="text-soft">Checking…</p>}
-      {health && (
-        <ul className="grid grid-cols-[1fr_auto] gap-y-2">
-          {SYSTEMS.map((s) => (
-            <li key={s.key} className="contents">
-              <span>{s.name}</span>
-              <span className={`text-right ${health[s.key] ? "text-soft" : "text-rose"}`}>{health[s.key] ? "Ready" : "Offline"}</span>
-            </li>
-          ))}
-          <li className="contents">
-            <span>Free disk space</span>
-            <span className={`text-right tabular-nums ${health.free_gb < 15 ? "text-rose" : "text-soft"}`}>{Math.round(health.free_gb)} GB</span>
-          </li>
-        </ul>
-      )}
-    </Panel>
+    <dl className="grid gap-x-8 border-t border-line/60 sm:grid-cols-2 lg:grid-cols-4">
+      {rows.map((r) => (
+        <div key={r.name} className="flex justify-between gap-6 border-b border-line/60 py-2.5">
+          <dt>{r.name}</dt>
+          <dd className={`tabular-nums ${r.ok ? "text-soft" : "text-rose"}`}>{r.value}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }

@@ -93,7 +93,7 @@ export function PasteLesson({ limit, onLesson, onBusy }: { limit: number; onLess
         <div tabIndex={0} role="region" aria-label="Sorted lesson" className="relative max-h-96 space-y-6 overflow-y-auto rounded-xl bg-ink p-4">
           {groups.map((g, i) => (
             <section key={`${i}-${g.title}`}>
-              {g.title && <h3 className="text-lg font-semibold">{g.title}</h3>}
+              {g.title && <h3 className="section-title">{g.title}</h3>}
               <dl className="mt-2 space-y-3">
                 {g.terms.map((t, n) => (
                   <div key={`${n}-${t.name}`}>

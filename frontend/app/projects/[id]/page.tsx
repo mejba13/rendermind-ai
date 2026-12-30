@@ -18,7 +18,7 @@ import { Storyboard } from "@/components/storyboard";
 import { DemoBadge, Loading, Panel, StageLabel } from "@/components/ui";
 import { Video } from "@/components/video";
 import { Voice } from "@/components/voice";
-import { api, chaptersOf, message, type Project, send } from "@/lib/api";
+import { api, chaptersOf, message, type Project, send, sentence } from "@/lib/api";
 import { nextStep } from "@/lib/pipeline";
 import { useProject } from "@/lib/use-project";
 
@@ -111,11 +111,11 @@ export default function ProjectPage() {
       <div className="panel space-y-6 p-5 md:p-6">
         <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
           <div className="max-w-[70ch]">
-            <h1 className="font-display text-3xl font-semibold">
+            <h1 className="headline">
               {project.title} {project.demo && <DemoBadge />}
             </h1>
             <p role="status" className="mt-2">
-              <StageLabel stage={project.stage} />
+              <StageLabel stage={project.stage} paused={project.paused} />
               <span className="text-soft">. {nextStep(project)}</span>
             </p>
             {project.demo && <p className="mt-1 text-soft">A real sample video from development. You can watch and download it, but not run it again.</p>}
@@ -203,7 +203,7 @@ export default function ProjectPage() {
               <ol className="space-y-3">
                 {project.events.slice(0, 5).map((e) => (
                   <li key={e.id}>
-                    <span className="block break-words">{e.message}</span>
+                    <span className="block break-words">{sentence(e.message)}</span>
                     <time dateTime={e.at} className="text-sm text-soft">
                       {new Date(e.at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}
                     </time>

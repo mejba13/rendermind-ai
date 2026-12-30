@@ -4,7 +4,7 @@ import { Clapperboard } from "lucide-react";
 import { useState } from "react";
 import { stillUrl } from "@/lib/api";
 
-export function Cover({ project, scene, version, className = "" }: { project: { id: string }; scene: string | null; version: string | null; className?: string }) {
+export function Cover({ project, scene, version, eager, className = "" }: { project: { id: string }; scene: string | null; version: string | null; eager?: boolean; className?: string }) {
   const url = scene && stillUrl(project, scene, version);
   const [broken, setBroken] = useState<string | null>(null);
   if (!url || broken === url) {
@@ -15,5 +15,5 @@ export function Cover({ project, scene, version, className = "" }: { project: { 
     );
   }
   // eslint-disable-next-line @next/next/no-img-element
-  return <img src={url} alt="" loading="lazy" onError={() => setBroken(url)} className={`object-cover ${className}`} />;
+  return <img src={url} alt="" loading={eager ? "eager" : "lazy"} fetchPriority={eager ? "high" : "auto"} decoding="async" onError={() => setBroken(url)} className={`object-cover ${className}`} />;
 }

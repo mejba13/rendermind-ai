@@ -38,6 +38,10 @@ export interface ProjectRow extends ProjectSummary {
   updated_at: string;
   revision: number | null;
   digest: string | null;
+  /** The words on the thumbnail, once an agent has written them. */
+  thumbnail: string | null;
+  /** null means the workflow did not answer. */
+  paused?: boolean | null;
   scenes: number;
   rendered: number;
   failed_scenes: number;
@@ -64,7 +68,31 @@ export interface VideoRow extends ProjectRow {
   } | null;
 }
 
+export interface Session {
+  user: string | null;
+  admin_ready: boolean;
+}
+
+/** What earlier checks taught the agents. The advice is written in code, never copied from an agent. */
+export interface Learned {
+  checks: number;
+  clean: number;
+  notes: { kind: string; title: string; advice: string; count: number }[];
+}
+
+/** The words that sell and close a video, and the listing for YouTube. */
+export interface VideoPackage {
+  hook: string;
+  promise: string;
+  takeaway: string;
+  thumbnail: string;
+  title: string;
+  description: string;
+  tags: string[];
+}
+
 export interface Overview {
+  auto_approve: boolean;
   counts: Record<"projects" | "active" | "queued" | "videos" | "stopped" | "pending", number>;
   queue: { project_id: string; title: string; total: number; done: number; failed: number; waiting: number; active: { scene_id: string; done: number; total: number }[] }[];
   events: { id: number; kind: string; message: string; at: string; project_id: string; title: string }[];
@@ -97,7 +125,7 @@ export interface Project extends ProjectSummary {
   storyboard: {
     revision: number;
     digest: string;
-    content: { scenes: Scene[] };
+    content: { scenes: Scene[]; package?: VideoPackage };
     findings: Finding[];
   } | null;
   renders: SceneRender[];
@@ -123,6 +151,7 @@ export interface StudioSettings {
   storage: { folder: string; min_free_gb: number; free_bytes: number; folders: Record<string, number> };
   source_limit_bytes: number;
   paste_limit: number;
+  standard: { min_s: number; max_s: number; sentence_words: number; thumbnail_words: number };
 }
 
 /** Pasted text while the lesson editor and the fact checker work on it. */
@@ -171,7 +200,7 @@ export async function api<T = void>(path: string, init?: RequestInit): Promise<T
   return (text ? JSON.parse(text) : undefined) as T;
 }
 
-export const send = (method: "POST" | "PUT", body?: unknown): RequestInit => ({
+export const send = (method: "POST" | "PUT" | "DELETE", body?: unknown): RequestInit => ({
   method,
   headers: { "Content-Type": "application/json" },
   body: body === undefined ? undefined : JSON.stringify(body),
@@ -192,6 +221,17 @@ export const STAGES: Record<string, string> = {
 
 export const message = (error: unknown) =>
   error instanceof Error ? error.message : "Something went wrong. Try again.";
+
+/** Event messages are stored in lower case when a command wrote them. */
+export const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+const PART = /^(.+), part (\d+) of (\d+)$/i;
+
+/** "AI Foundations, part 2 of 16" as its lesson and its place in the series. */
+export function seriesPart(title: string): { lesson: string; part: number; of: number } | null {
+  const found = PART.exec(title);
+  return found && { lesson: found[1], part: Number(found[2]), of: Number(found[3]) };
+}
 
 /** Chapters in lesson order. The opening and the closing scene each stand alone. */
 export function chaptersOf(scenes: Scene[]): Scene[][] {

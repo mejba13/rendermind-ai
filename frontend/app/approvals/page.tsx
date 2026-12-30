@@ -91,14 +91,14 @@ export default function ApprovalCenter() {
 function Review({ project, item, onDone }: { project: Project; item: Waiting; onDone: () => Promise<void> }) {
   const final = item.kind === "final";
   const made = project.export;
-  const poster = usePoster(final && made ? project.title : undefined);
+  const poster = usePoster(final && made ? project.title : undefined, project.storyboard?.content.package?.thumbnail);
   const file = made?.files.includes("preview-1080p.mp4") ? "preview-1080p.mp4" : "video.mp4";
   return (
     <div className="min-w-0 space-y-5">
       <section className="panel p-5 md:p-6">
         <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="font-display text-2xl font-semibold">
+            <h2 className="title">
               {NAMES[item.kind]}, {project.title}
             </h2>
             <p className="mt-1 text-soft">
@@ -122,7 +122,7 @@ function Review({ project, item, onDone }: { project: Project; item: Waiting; on
       <DecisionPanel project={project} gate={item.kind} blocking={item.blocking} onDone={onDone} />
       {!final && (item.revision ?? 0) > 1 && (
         <section>
-          <h2 className="mb-3 text-lg font-semibold">Compare versions</h2>
+          <h2 className="mb-3 section-title">Compare versions</h2>
           <Revisions projectId={project.id} version={item.digest} />
         </section>
       )}

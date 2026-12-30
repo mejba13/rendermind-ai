@@ -65,7 +65,7 @@ export function Storyboard({ project, start, onSaved }: { project: Project; star
             </div>
           </div>
           <section className="max-w-[70ch]">
-            <h2 className="font-display text-2xl font-semibold">{scene.title}</h2>
+            <h2 className="title">{scene.title}</h2>
             <p className="mt-2 text-lg leading-relaxed">{scene.narration}</p>
             {scene.evidence.map((e) => (
               <p key={e.line} className="mt-2 text-sm text-soft">
@@ -113,7 +113,7 @@ export function Storyboard({ project, start, onSaved }: { project: Project; star
       </div>
 
       <section>
-        <h2 className="mb-3 text-lg font-semibold">Checks on this version</h2>
+        <h2 className="mb-3 section-title">Checks on this version</h2>
         <Findings items={board.findings} scenes={scenes} onPick={pick} />
       </section>
     </div>

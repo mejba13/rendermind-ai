@@ -70,10 +70,31 @@ export default function Settings() {
               ]}
             />
           </Panel>
-          <Panel title="Approvals">
-            <Facts rows={[["Automatic approval", data.auto_approve ? "On" : "Off", "RENDERMIND_AUTO_APPROVE"]]} />
-            <p className="mt-4 text-sm text-soft">When it is on, a plan or video with no blocking problem continues without you. Blocking problems still stop it. Nothing is published.</p>
-          </Panel>
+          <div className="space-y-5">
+            <Panel title="Approvals">
+              <Facts rows={[["Automatic approval", data.auto_approve ? "On" : "Off", "RENDERMIND_AUTO_APPROVE"]]} />
+              <p className="mt-4 text-sm text-soft">When it is on, a plan or video with no blocking problem continues without you. Blocking problems still stop it. Nothing is published.</p>
+            </Panel>
+            <Panel title="Systems">
+              {!health && <p className="text-soft">Checking…</p>}
+              {health && (
+                <ul className="space-y-3">
+                  {SYSTEMS.map((s) => (
+                    <li key={s.key} className="flex flex-wrap justify-between gap-x-4">
+                      <span>{s.name}</span>
+                      {health[s.key] ? (
+                        <span className="text-soft">Ready</span>
+                      ) : (
+                        <span className="text-rose">
+                          Offline. Fix: <code>{s.fix}</code>
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Panel>
+          </div>
           <Panel title="Storage">
             <Facts
               rows={[
@@ -83,25 +104,6 @@ export default function Settings() {
                 ...Object.entries(data.storage.folders).map(([k, v]): Row => [FOLDERS[k] ?? k, v ? size(v) : "Empty"]),
               ]}
             />
-          </Panel>
-          <Panel title="Systems">
-            {!health && <p className="text-soft">Checking…</p>}
-            {health && (
-              <ul className="space-y-3">
-                {SYSTEMS.map((s) => (
-                  <li key={s.key} className="flex flex-wrap justify-between gap-x-4">
-                    <span>{s.name}</span>
-                    {health[s.key] ? (
-                      <span className="text-soft">Ready</span>
-                    ) : (
-                      <span className="text-rose">
-                        Offline. Fix: <code>{s.fix}</code>
-                      </span>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
           </Panel>
         </div>
       )}

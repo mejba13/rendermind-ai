@@ -4,10 +4,10 @@ import { type State, STATE_WORDS } from "@/lib/pipeline";
 
 export function PageHead({ title, children, actions }: { title: string; children?: React.ReactNode; actions?: React.ReactNode }) {
   return (
-    <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
-      <div className="max-w-[65ch]">
-        <h1 className="font-display text-3xl font-semibold text-balance">{title}</h1>
-        {children && <p className="mt-1.5 text-soft">{children}</p>}
+    <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-5 pt-2 pb-4 md:pt-6">
+      <div className="max-w-[46rem]">
+        <h1 className="headline">{title}</h1>
+        {children && <p className="mt-3 max-w-[60ch] text-lg leading-relaxed text-soft">{children}</p>}
       </div>
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
     </header>
@@ -19,9 +19,9 @@ export function Panel({ title, more, children, className = "" }: { title?: strin
     <section className={`panel min-w-0 p-5 md:p-6 ${className}`}>
       {title && (
         <div className="mb-4 flex items-baseline justify-between gap-4">
-          <h2 className="text-lg font-semibold">{title}</h2>
+          <h2 className="section-title">{title}</h2>
           {more && (
-            <Link href={more.href} className="shrink-0 text-sm text-soft underline-offset-4 hover:text-text hover:underline">
+            <Link href={more.href} className="text-link shrink-0 text-sm text-soft hover:text-text">
               {more.label}
             </Link>
           )}
@@ -51,6 +51,7 @@ export function Problem({ children }: { children: React.ReactNode }) {
 const TONE: Record<State, string> = {
   done: "text-text",
   working: "text-ember",
+  paused: "text-text",
   waiting: "text-soft",
   yours: "text-amber",
   stopped: "text-rose",
@@ -61,6 +62,7 @@ const TONE: Record<State, string> = {
 const SHAPE: Record<State, string> = {
   done: "rounded-full bg-clay",
   working: "beam rounded-full",
+  paused: "rounded-full border-[3px] border-clay",
   waiting: "rounded-full border-2 border-soft/50",
   yours: "rounded-full bg-amber ring-4 ring-amber/20",
   stopped: "rounded-[2px] bg-rose",
@@ -87,7 +89,11 @@ function stageState(stage: string): State {
   return stage === "created" ? "waiting" : "working";
 }
 
-export const StageLabel = ({ stage }: { stage: string }) => <StateLabel state={stageState(stage)}>{STAGES[stage] ?? stage}</StateLabel>;
+/** A paused production is not running, so it never gets the live beam. */
+export function StageLabel({ stage, paused }: { stage: string; paused?: boolean | null }) {
+  if (stage === "rendering" && paused) return <StateLabel state="paused" />;
+  return <StateLabel state={stageState(stage)}>{STAGES[stage] ?? stage}</StateLabel>;
+}
 
 export function DemoBadge() {
   return (

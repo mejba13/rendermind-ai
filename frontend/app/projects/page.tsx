@@ -44,7 +44,7 @@ export default function Projects() {
       <PageHead
         title="Projects"
         actions={
-          <Link href="/new" className="button-main gap-2">
+          <Link href="/new" className="button-main gap-2 md:hidden">
             <Plus aria-hidden className="size-5" /> New production
           </Link>
         }
@@ -88,7 +88,7 @@ export default function Projects() {
           <ul className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
             {items.map((p) => (
               <li key={p.id} className="panel relative flex flex-col overflow-hidden transition-colors hover:bg-raised/70">
-                <BrandedCover title={p.title} />
+                <BrandedCover title={p.title} words={p.thumbnail} />
                 <div className="flex flex-1 flex-col p-5">
                   <h2 className="card-title">
                     <Link href={`/projects/${p.id}`} className="after:absolute after:inset-0 after:rounded-[var(--radius-panel)]">
@@ -98,7 +98,7 @@ export default function Projects() {
                   </h2>
                   <p className="mt-1.5 text-[0.9375rem] text-soft">For {p.audience}</p>
                   <p className="mt-4">
-                    <StageLabel stage={p.stage} />
+                    <StageLabel stage={p.stage} paused={p.paused} />
                   </p>
                   {p.stage === "rendering" && <progress value={p.rendered} max={p.scenes || 1} aria-label="Scenes rendered" className="meter mt-2 h-1.5 w-full" />}
                   <p className="mt-auto flex flex-wrap justify-between gap-x-4 pt-5 text-sm font-medium text-soft">

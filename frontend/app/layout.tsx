@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
-import { Google_Sans } from "next/font/google";
+import { Google_Sans_Flex } from "next/font/google";
 import { Shell } from "@/components/shell";
 import "./globals.css";
 
-const type = Google_Sans({ variable: "--font-google-sans", subsets: ["latin"], fallback: ["system-ui", "sans-serif"] });
+// One family for everything. The optical size axis draws large headlines tighter and small text wider.
+const type = Google_Sans_Flex({ variable: "--font-studio", subsets: ["latin"], axes: ["opsz"], fallback: ["system-ui", "sans-serif"], adjustFontFallback: false });
 
 export const metadata: Metadata = {
   title: "RenderMind AI",

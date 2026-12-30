@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { AgentRuns } from "@/components/agent-runs";
-import { api, type Attempt, duration, message, type Project } from "@/lib/api";
+import { api, type Attempt, duration, message, type Project, sentence } from "@/lib/api";
 
 const CLIS = { claude_cli: { name: "Claude Code", job: "Plans the pictures and writes explanations" }, codex_cli: { name: "Codex", job: "Checks the facts" } };
 type Cli = keyof typeof CLIS;
@@ -27,7 +27,7 @@ export function Activity({ project }: { project: Project }) {
   return (
     <div className="space-y-12">
       <section>
-        <h2 className="mb-3 text-lg font-semibold">Agents</h2>
+        <h2 className="mb-3 section-title">Agents</h2>
         <div className="relative overflow-x-auto">
           <table className="w-full min-w-[44rem] text-left">
             <thead className="text-sm text-soft">
@@ -65,20 +65,20 @@ export function Activity({ project }: { project: Project }) {
 
       <div className="grid gap-10 lg:grid-cols-2">
         <section>
-          <h2 className="mb-3 text-lg font-semibold">What happened</h2>
+          <h2 className="mb-3 section-title">What happened</h2>
           <ul className="space-y-2">
             {project.events.map((e) => (
               <li key={e.id} className="grid grid-cols-[8.5rem_1fr] gap-3">
                 <time dateTime={e.at} className="text-sm leading-6 text-soft tabular-nums">
                   {new Date(e.at).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
                 </time>
-                <span className="break-words">{e.message}</span>
+                <span className="break-words">{sentence(e.message)}</span>
               </li>
             ))}
           </ul>
         </section>
         <section>
-          <h2 className="mb-3 text-lg font-semibold">Agent runs</h2>
+          <h2 className="mb-3 section-title">Agent runs</h2>
           <AgentRuns attempts={project.attempts} />
         </section>
       </div>

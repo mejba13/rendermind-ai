@@ -1,12 +1,14 @@
 "use client";
 
-import { BookOpen, Film, FolderOpen, Image as Picture, LayoutDashboard, Menu, Plus, Settings, ShieldCheck, Workflow, X } from "lucide-react";
+import { BookOpen, Film, FolderOpen, Image as Picture, LayoutDashboard, LogOut, Menu, Plus, Settings, ShieldCheck, Workflow, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, Suspense, useContext, useEffect, useState } from "react";
+import { Mark } from "@/components/mark";
 import { SignIn } from "@/components/sign-in";
-import { type Health, type ProjectRow, SIGNED_OUT } from "@/lib/api";
+import type { Health, ProjectRow } from "@/lib/api";
 import { useApi } from "@/lib/use-api";
+import { useSession } from "@/lib/use-session";
 
 interface Studio {
   projects: ProjectRow[] | null;
@@ -52,7 +54,7 @@ function NavLinks({ path, pending, wide, onGo }: { path: string; pending: number
               onClick={onGo}
               title={wide ? undefined : label}
               aria-current={here ? "page" : undefined}
-              className={`group relative flex min-h-11 items-center gap-3 rounded-xl px-3 font-medium text-soft transition-colors hover:bg-raised/60 hover:text-text aria-[current=page]:bg-raised aria-[current=page]:text-text ${wide ? "" : "justify-center xl:justify-start"}`}
+              className={`group relative flex min-h-11 items-center gap-3 rounded-lg px-3 font-medium text-soft transition-colors hover:bg-raised/60 hover:text-text aria-[current=page]:bg-raised aria-[current=page]:text-text ${wide ? "" : "justify-center xl:justify-start"}`}
             >
               <Icon aria-hidden className="size-5 shrink-0 group-aria-[current=page]:text-ember" />
               <span className={wide ? "" : "sr-only xl:not-sr-only"}>{label}</span>
@@ -86,29 +88,63 @@ function SystemStatus({ health, unreachable, wide }: { health: Health | null; un
   );
 }
 
-function Mark() {
+function Account({ user, onSignOut, wide }: { user: string; onSignOut: () => void; wide?: boolean }) {
   return (
-    <svg viewBox="0 0 28 28" aria-hidden className="size-7 shrink-0">
-      <path d="M4 6.5A2.5 2.5 0 0 1 6.5 4H14v20H6.5A2.5 2.5 0 0 1 4 21.5z" fill="var(--color-text)" />
-      <path d="M16.5 6.2 25 14l-8.5 7.8z" fill="var(--color-ember)" />
-    </svg>
+    <div className={`flex items-center gap-1 border-t border-line/60 pt-3 ${wide ? "" : "flex-col xl:flex-row"}`}>
+      <span title={user} className={`flex min-w-0 flex-1 items-center gap-3 px-1.5 ${wide ? "" : "justify-center xl:justify-start"}`}>
+        <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-lg bg-raised text-sm font-semibold uppercase">
+          {user.slice(0, 1)}
+        </span>
+        {!wide && <span className="sr-only xl:hidden">{user}</span>}
+        <span className={`truncate text-[0.9375rem] font-medium ${wide ? "" : "hidden xl:block"}`}>{wide ? user : user.split("@")[0]}</span>
+      </span>
+      <button onClick={onSignOut} title="Sign out" className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-lg text-soft transition-colors hover:bg-raised hover:text-text">
+        <LogOut aria-hidden className="size-[1.125rem]" />
+        <span className="sr-only">Sign out</span>
+      </button>
+    </div>
   );
 }
 
 export function Shell({ children }: { children: React.ReactNode }) {
-  const [signedOut, setSignedOut] = useState(false);
-  useEffect(() => {
-    const ask = () => setSignedOut(true);
-    window.addEventListener(SIGNED_OUT, ask);
-    return () => window.removeEventListener(SIGNED_OUT, ask);
-  }, []);
-  // Signing in mounts the frame again, so every screen reads its data once more.
-  return signedOut ? <SignIn onDone={() => setSignedOut(false)} /> : <Frame>{children}</Frame>;
+  const { session, problem, ask, signOut } = useSession();
+  if (!session) return <Opening problem={problem} onRetry={ask} />;
+  if (!session.user) return <SignIn adminReady={session.admin_ready} onDone={ask} />;
+  return (
+    <Frame user={session.user} onSignOut={signOut}>
+      {children}
+    </Frame>
+  );
 }
 
-function Frame({ children }: { children: React.ReactNode }) {
+/** Shown for the moment before the studio knows who is there. */
+function Opening({ problem, onRetry }: { problem: string; onRetry: () => Promise<void> }) {
+  return (
+    <main className="grid min-h-dvh place-content-center justify-items-center gap-5 p-6 text-center">
+      <Mark className="size-10" />
+      {problem ? (
+        <>
+          <h1 className="title">The studio does not answer</h1>
+          <p className="max-w-[44ch] text-soft">
+            Start it with <code className="font-sans text-text">scripts/dev.sh</code> in the project folder, then try again.
+          </p>
+          <button onClick={() => void onRetry()} className="button-main">
+            Try again
+          </button>
+        </>
+      ) : (
+        <p role="status" className="sr-only">
+          Opening the studio
+        </p>
+      )}
+    </main>
+  );
+}
+
+function Frame({ user, onSignOut, children }: { user: string; onSignOut: () => Promise<void>; children: React.ReactNode }) {
   const path = usePathname();
   const [open, setOpen] = useState(false);
+  const leave = () => void onSignOut();
   const list = useApi<ProjectRow[]>("/projects", 5000);
   const health = useApi<Health>("/health", 15000);
   const pending = list.data?.reduce((n, p) => n + (p.demo ? 0 : p.pending.length), 0) ?? 0;
@@ -125,9 +161,9 @@ function Frame({ children }: { children: React.ReactNode }) {
       <a href="#content" className="sr-only rounded-xl bg-text px-4 py-3 text-ink focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50">
         Skip to content
       </a>
-      <div className="md:flex md:gap-3 md:p-3">
-        <aside className="panel sticky top-3 hidden h-[calc(100dvh-1.5rem)] w-[4.75rem] shrink-0 flex-col p-3 md:flex xl:w-60">
-          <Link href="/" className="mb-6 flex min-h-11 items-center justify-center gap-3 rounded-xl px-2 font-display text-lg font-semibold xl:justify-start">
+      <div className="md:flex">
+        <aside className="sticky top-0 hidden h-dvh w-[4.75rem] shrink-0 flex-col border-r border-line/60 p-3 md:flex xl:w-60 xl:px-4">
+          <Link href="/" className="mt-1 mb-7 flex min-h-11 items-center justify-center gap-2.5 rounded-lg px-1.5 text-lg font-semibold tracking-tight xl:justify-start">
             <Mark />
             <span className="sr-only xl:not-sr-only">RenderMind AI</span>
           </Link>
@@ -140,12 +176,13 @@ function Frame({ children }: { children: React.ReactNode }) {
               <Plus aria-hidden className="size-5" />
               <span className="sr-only xl:not-sr-only">New production</span>
             </Link>
+            <Account user={user} onSignOut={leave} />
           </div>
         </aside>
 
         <header className="sticky top-0 z-30 bg-ink md:hidden">
           <div className="flex h-14 items-center justify-between px-4">
-            <Link href="/" className="flex items-center gap-2.5 font-display text-lg font-semibold">
+            <Link href="/" className="flex items-center gap-2.5 text-lg font-semibold tracking-tight">
               <Mark />
               RenderMind AI
             </Link>
@@ -162,11 +199,12 @@ function Frame({ children }: { children: React.ReactNode }) {
               <Link href="/new" onClick={() => setOpen(false)} className="button-main w-full gap-2">
                 <Plus aria-hidden className="size-5" /> New production
               </Link>
+              <Account user={user} onSignOut={leave} wide />
             </nav>
           )}
         </header>
 
-        <main id="content" tabIndex={-1} className="mx-auto w-full max-w-[90rem] min-w-0 px-4 py-5 outline-none md:py-4 lg:px-6">
+        <main id="content" tabIndex={-1} className="mx-auto w-full max-w-[92rem] min-w-0 px-4 pt-6 pb-16 outline-none sm:px-6 lg:px-10">
           <Suspense>{children}</Suspense>
         </main>
       </div>

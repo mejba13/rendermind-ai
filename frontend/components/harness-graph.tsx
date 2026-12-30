@@ -11,6 +11,7 @@ const PLACE: Record<string, [number, number]> = {
   research: [0, 90],
   screenplay: [1, 10],
   storyboard: [1, 50],
+  packaging: [1, 90],
   "fact-check": [2, 30],
   "scene-planning": [2, 90],
   "gate-plan": [3, 50],
@@ -29,7 +30,7 @@ const x = (column: number) => WIDTH / 2 + column * ((100 - WIDTH) / 6);
 
 const LANES: { name: string; ids: string[] }[] = [
   { name: "Prepare", ids: ["knowledge", "research"] },
-  { name: "Plan", ids: ["screenplay", "storyboard", "fact-check", "scene-planning"] },
+  { name: "Plan", ids: ["screenplay", "storyboard", "packaging", "fact-check", "scene-planning"] },
   { name: "Approval", ids: ["gate-plan"] },
   { name: "Produce", ids: ["environment", "character", "voiceover", "animation", "subtitle"] },
   { name: "Finish", ids: ["qa", "gate-final", "publishing"] },
@@ -60,8 +61,8 @@ function Node({ item, state, picked, onPick }: { item: Role; state: State; picke
   const Icon = ICONS[item.runner];
   const frame = state === "working" ? "beam" : picked ? "bg-text" : state === "yours" ? "bg-amber" : "bg-line/70 hover:bg-soft/60";
   return (
-    <button onClick={onPick} aria-pressed={picked} className={`h-full w-full cursor-pointer rounded-[0.95rem] p-[1.5px] text-left transition-colors ${frame} ${picked ? "shadow-[0_0_0_3px_rgb(247_242_239/0.18)]" : ""}`}>
-      <span className={`flex h-full flex-col justify-center gap-1 rounded-[0.85rem] px-3 py-2 ${item.runner === "none" ? "bg-panel" : "bg-raised"}`}>
+    <button onClick={onPick} aria-pressed={picked} className={`h-full w-full cursor-pointer rounded-xl p-[1.5px] text-left transition-colors ${frame} ${picked ? "shadow-[0_0_0_3px_rgb(247_242_239/0.18)]" : ""}`}>
+      <span className={`flex h-full flex-col justify-center gap-1 rounded-[0.4rem] px-2.5 py-2 ${item.runner === "none" ? "bg-panel" : "bg-raised"}`}>
         <span className="flex items-center justify-between gap-2">
           <Icon aria-hidden className={`size-4 shrink-0 ${item.runner === "none" ? "text-soft/60" : "text-soft"}`} />
           <StateDot state={state} />

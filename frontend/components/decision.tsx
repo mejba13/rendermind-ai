@@ -70,7 +70,7 @@ export function DecisionPanel({ project, gate, blocking, progress, onDone }: { p
   return (
     <section aria-label={`Decide on the ${copy.name}`} className={`z-20 rounded-2xl border border-line bg-raised px-4 py-3 shadow-[0_-8px_24px_var(--color-ink)] md:sticky md:bottom-4 md:px-5 ${open ? "" : "sticky bottom-3"}`}>
       <div className="flex items-center justify-between gap-4">
-        <h2 className="text-lg font-semibold">
+        <h2 className="section-title">
           Approve the {copy.name}?{progress && <span className="block text-base font-normal text-soft tabular-nums sm:ml-3 sm:inline">{progress}</span>}
         </h2>
         <button aria-expanded={open} className={open ? "button-quiet" : "button-main"} onClick={() => setOpen(!open)}>

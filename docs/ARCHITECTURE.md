@@ -38,7 +38,7 @@ Studio (Next.js :53100) → API (FastAPI :58080) → Temporal (:57233) → worke
 
 ## Studio
 
-`frontend/lib/pipeline.ts` turns stored project data into stages, roles and the next step. Every screen uses it, so they cannot disagree. A role is only shown as working when the stored data says so. `components/shell.tsx` asks who is signed in before it draws anything, then holds the navigation and system health. The dashboard shows the current production as film (`screening.tsx`) and every waiting video as a track of scenes (`timeline.tsx`). Colours live in `app/globals.css`. A moving orange gradient always means running work. Yellow means a person must act, pink-red means a problem, cream means done and green means a system is ready.
+`frontend/lib/pipeline.ts` turns stored project data into stages, roles and the next step. Every screen uses it, so they cannot disagree. A role is only shown as working when the stored data says so. `components/shell.tsx` asks who is signed in before it draws anything, then holds the navigation and system health. The dashboard opens with four figures and the latest activity. Below that it shows the current production as film (`screening.tsx`) and every waiting video as a track of scenes (`timeline.tsx`). Colours live in `app/globals.css`. A moving orange gradient always means running work. Yellow means a person must act, pink-red means a problem, cream means done and green means a system is ready.
 
 ## Agent roles
 

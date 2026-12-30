@@ -27,7 +27,7 @@ export function RenderProgress({ project }: { project: Project }) {
   return (
     <section aria-label="Render progress" className="panel p-5 md:p-6">
       <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
-        <h2 className="text-lg font-semibold">
+        <h2 className="section-title">
           {done.length} of {scenes.length} scenes finished
         </h2>
         <p className="text-soft">

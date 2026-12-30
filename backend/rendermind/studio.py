@@ -186,7 +186,7 @@ async def overview() -> dict[str, Any]:
             )
         )
         events = list(
-            await db.scalars(select(Event).order_by(Event.created_at.desc(), Event.id.desc()).limit(14))
+            await db.scalars(select(Event).order_by(Event.created_at.desc(), Event.id.desc()).limit(60))
         )
     queue = [
         {

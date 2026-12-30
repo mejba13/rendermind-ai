@@ -3,7 +3,7 @@
 import { FileText, Upload } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useStudio } from "@/components/shell";
 import { PasteLesson } from "@/components/paste-lesson";
 import { PageHead } from "@/components/ui";
@@ -12,8 +12,6 @@ import { type Lesson, look } from "@/lib/lesson";
 import { useApi } from "@/lib/use-api";
 
 const STEPS = ["Source", "Details", "Output", "Start"];
-/** Ten terms make about ten minutes of video. */
-const PER_VIDEO = 10;
 
 export default function NewProduction() {
   const router = useRouter();
@@ -28,12 +26,12 @@ export default function NewProduction() {
   const [title, setTitle] = useState("");
   const [audience, setAudience] = useState("");
   const [rights, setRights] = useState("owned");
-  const [series, setSeries] = useState(true);
   const [begin, setBegin] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  const videos = lesson && series ? Math.ceil(lesson.terms.length / PER_VIDEO) : 1;
+  const parts = useParts(lesson);
+  const videos = parts?.length ?? 1;
   const limit = settings?.source_limit_bytes ?? 5_000_000;
   const go = (to: number) => {
     setStep(to);
@@ -69,7 +67,6 @@ export default function NewProduction() {
     form.set("audience", audience.trim());
     form.set("rights", rights);
     form.set("file", lesson.file);
-    form.set("per_video", String(series ? PER_VIDEO : 0));
     let ids: string[];
     try {
       ({ ids } = await api<{ ids: string[] }>("/projects", { method: "POST", body: form }));
@@ -87,7 +84,7 @@ export default function NewProduction() {
 
   const problems = Object.values(agents ?? {}).filter(Boolean);
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
+    <div className="max-w-4xl space-y-6">
       <PageHead title="New production">{settings?.auto_approve ? "Four short steps. After that, the agents check the plan and the video is made on its own." : "Four short steps. Nothing renders in 4K before you approve the plan."}</PageHead>
       <ol aria-label="Steps" className="grid grid-cols-4 gap-2">
         {STEPS.map((name, i) => (
@@ -196,25 +193,27 @@ export default function NewProduction() {
           <>
             <Title of={heading}>Choose the output</Title>
             <div className="mt-5 space-y-6">
-              {lesson && lesson.terms.length > PER_VIDEO && (
-                <fieldset>
-                  <legend className="mb-2 font-medium">Length</legend>
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    {[
-                      { value: true, name: `A series of ${Math.ceil(lesson.terms.length / PER_VIDEO)} videos`, detail: `${PER_VIDEO} terms in each video, in the order of your file` },
-                      { value: false, name: "One long video", detail: `All ${lesson.terms.length} terms together` },
-                    ].map((o) => (
-                      <label key={o.name} className={`flex cursor-pointer items-start gap-3 rounded-2xl border p-4 ${series === o.value ? "border-ember bg-raised" : "border-line"}`}>
-                        <input type="radio" name="length" checked={series === o.value} onChange={() => setSeries(o.value)} className="mt-1 size-4 accent-ember" />
-                        <span>
-                          <span className="block font-medium">{o.name}</span>
-                          <span className="block text-sm text-soft">{o.detail}</span>
+              <div>
+                <h3 className="font-medium">Length</h3>
+                <p className="mt-1 text-soft">
+                  {videos > 1 ? `Your lesson becomes a series of ${videos} videos. ` : "Your lesson fits in one video. "}
+                  Every video is 1 to 5 minutes long, and the studio cuts the lesson for you.
+                </p>
+                {parts && parts.length > 1 && (
+                  <ol aria-label="Terms in each video" className="mt-4 flex flex-wrap gap-x-[3px] gap-y-3">
+                    {parts.map((terms, i) => (
+                      <li key={i} style={{ flexGrow: terms }} className="min-w-9 basis-0">
+                        <span aria-hidden className="block h-5 rounded-[2px] bg-clay" />
+                        <span className="mt-1 block text-sm text-soft tabular-nums">
+                          <span className="sr-only">Video {i + 1}, terms: </span>
+                          {terms}
                         </span>
-                      </label>
+                      </li>
                     ))}
-                  </div>
-                </fieldset>
-              )}
+                  </ol>
+                )}
+                {parts && parts.length > 1 && <p className="mt-1 text-sm text-soft">The number of terms in each video, in the order of your lesson</p>}
+              </div>
               <Options
                 legend="Format"
                 options={[
@@ -258,7 +257,7 @@ export default function NewProduction() {
                 ["Lesson", `${paste ? "Your pasted text" : lesson.file.name}, ${lesson.terms.length} terms`],
                 ["Title", title],
                 ["Audience", audience],
-                ["Output", `${videos > 1 ? `${videos} videos` : "One video"} in 4K for YouTube, 16:9, with separate captions`],
+                ["Output", `${videos > 1 ? `${videos} videos` : "One video"}, 1 to 5 minutes each, in 4K for YouTube, 16:9, with separate captions`],
               ].map(([k, v]) => (
                 <div key={k} className="contents">
                   <dt className="text-soft">{k}</dt>
@@ -305,9 +304,29 @@ export default function NewProduction() {
   );
 }
 
+/** The server cuts the lesson, so the number shown here is the number of videos it will make. */
+function useParts(lesson: Lesson | null): number[] | null {
+  const [found, setFound] = useState<{ lesson: Lesson; parts: number[] } | null>(null);
+  useEffect(() => {
+    if (!lesson) return;
+    let current = true;
+    const timer = setTimeout(async () => {
+      const text = await lesson.file.text();
+      const { parts } = await api<{ parts: number[] }>("/lessons/parts", send("POST", { text })).catch(() => ({ parts: [] }));
+      // Without an answer the page names no number. Creating the videos then shows the real problem.
+      if (current && parts.length > 0) setFound({ lesson, parts });
+    }, 300);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [lesson]);
+  return found?.lesson === lesson ? found!.parts : null;
+}
+
 function Title({ of, children }: { of: React.Ref<HTMLHeadingElement>; children: string }) {
   return (
-    <h2 ref={of} tabIndex={-1} className="font-display text-2xl font-semibold outline-none">
+    <h2 ref={of} tabIndex={-1} className="title outline-none">
       {children}
     </h2>
   );
