@@ -42,6 +42,11 @@ Last updated 2026-12-30. "Done" means it was built and tested here.
 | Learning from checks | Done | Prompt feedback only, no model is trained. No repeated problem is recorded yet, so no advice is in use |
 | Sign-in | Done | One administrator with a password, plus the studio token |
 
+## Known limits
+
+- A pause holds every scene that has not started, also the ones that wait in line. A scene that is already rendering finishes.
+- Each restart of the worker uses one of three tries for the scenes that wait in line. After the third, the production stops with an error. "Continue" starts it again, and finished scenes are kept.
+
 ## Studio screens
 
 | Screen | State | Limits |

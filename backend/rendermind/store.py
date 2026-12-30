@@ -4,7 +4,7 @@ import re
 import uuid
 from datetime import datetime, timedelta
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -184,6 +184,19 @@ async def production_allowed(project_id: uuid.UUID) -> int | None:
 async def final_allowed(project_id: uuid.UUID, digest: str) -> bool:
     async with Session() as db:
         return await approved(db, project_id, "final", digest)
+
+
+async def clear_interrupted(project_id: uuid.UUID, revision: int, scene_id: str) -> None:
+    """A render that a restart cut off is waiting again, so it must not look like running work."""
+    async with Session.begin() as db:
+        await db.execute(
+            delete(SceneRender).where(
+                SceneRender.project_id == project_id,
+                SceneRender.storyboard_revision == revision,
+                SceneRender.scene_id == scene_id,
+                SceneRender.status == "rendering",
+            )
+        )
 
 
 async def scene_progress(

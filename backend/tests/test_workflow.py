@@ -146,6 +146,38 @@ async def test_worker_restart_keeps_finished_scenes(setup):
     assert set(world.produced) == {"a", "b", "c", "d"}
 
 
+async def test_a_pause_holds_the_scenes_that_wait_in_line(setup, monkeypatch):
+    world, worker, start = setup
+    world.approved, world.final = 1, True
+    line, first = activities.RenderQueue(1), asyncio.Event()
+
+    async def place(project_id):
+        return line.place((0,))
+
+    async def produce(pid: str, revision: int, scene_id: str) -> float:
+        async with activities._alive(), activities._running_place(uuid.uuid4()):
+            world.produced.append(scene_id)
+            await first.wait()
+        return 1.0
+
+    monkeypatch.setattr(activities, "_render_place", place)
+    monkeypatch.setattr(activities, "PAUSE_CHECK", 0.05)
+    known = [a for a in world.activities() if a.__name__ != "produce_scene"]
+    monkeypatch.setattr(world, "activities", lambda: [*known, activity.defn(name="produce_scene")(produce)])
+    async with worker():
+        run = await start()
+        async with asyncio.timeout(20):
+            while not world.produced:
+                await asyncio.sleep(0.05)
+            await run.signal(ProductionWorkflow.pause)
+            first.set()
+            await asyncio.sleep(1.5)
+            assert len(world.produced) == 1
+            await run.signal(ProductionWorkflow.resume)
+            assert await run.result() == "digest"
+    assert sorted(world.produced) == ["a", "b", "c", "d"]
+
+
 async def test_agent_outage_stops_with_a_clear_error(setup):
     world, worker, start = setup
     world.plan_error = "usage limit reached"

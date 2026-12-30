@@ -8,13 +8,16 @@ import itertools
 import json
 import threading
 import uuid
+from datetime import timedelta
 from pathlib import Path
 from weakref import WeakKeyDictionary
 
 from pydantic import ValidationError
 from sqlalchemy import select
 from temporalio import activity
+from temporalio.client import WorkflowQueryFailedError, WorkflowQueryRejectedError
 from temporalio.exceptions import ApplicationError
+from temporalio.service import RPCError
 
 from . import agents, learning, planner, produce, render, sources, standard, store
 from .agents import AgentBusy, AgentOutputInvalid, AgentUnavailable, Attempt
@@ -25,6 +28,7 @@ from .schemas import Card, Host, Package, Scene, Storyboard
 KEPT_RULES = ("fact-check", "edited")
 
 # Shared by every production, so a series of eight videos does not start eight times the work.
+PAUSE_CHECK = 5.0  # seconds
 LIMITS = {"plan": 3, "still": 3}
 _slots: WeakKeyDictionary[asyncio.AbstractEventLoop, dict[str, asyncio.Semaphore]] = WeakKeyDictionary()
 
@@ -79,6 +83,27 @@ async def _render_place(project_id: uuid.UUID):  # type: ignore[no-untyped-def]
         raise ApplicationError("the project was deleted", non_retryable=True)
     queue = _render_queues.setdefault(asyncio.get_running_loop(), RenderQueue(settings.render_workers))
     return queue.place(store.render_rank(project))
+
+
+async def _paused() -> bool:
+    """No answer counts as paused, so a scene never starts against the owner's wish."""
+    run = activity.client().get_workflow_handle(activity.info().workflow_id)
+    try:
+        return await run.query("paused", result_type=bool, rpc_timeout=timedelta(seconds=5))
+    except (RPCError, WorkflowQueryFailedError, WorkflowQueryRejectedError):
+        return True
+
+
+@contextlib.asynccontextmanager
+async def _running_place(project_id: uuid.UUID):  # type: ignore[no-untyped-def]
+    """The workflow hands out scenes early, so a pause must also hold the ones that wait in line here."""
+    while True:
+        async with await _render_place(project_id):
+            if not await _paused():
+                yield
+                return
+        while await _paused():  # noqa: ASYNC110 - the state lives in the workflow, so it can only be asked for
+            await asyncio.sleep(PAUSE_CHECK)
 
 
 async def _heartbeat() -> None:
@@ -412,8 +437,9 @@ async def produce_scene(project_id: str, revision: int, scene_id: str) -> float:
             store.scene_progress(pid, revision, scene_id, "rendering", done, total), loop
         ).result(10)
 
+    await store.clear_interrupted(pid, revision, scene_id)
     try:
-        async with _alive() as stop, await _render_place(pid):
+        async with _alive() as stop, _running_place(pid):
             await store.scene_progress(pid, revision, scene_id, "rendering")
             result = await asyncio.to_thread(produce.produce_scene, scene, render.MASTER, on_frame, stop)
     except Exception as exc:

@@ -1,10 +1,12 @@
 "use client";
 
-import { Eye, EyeOff, Pause, Play } from "lucide-react";
+import { Check, Eye, EyeOff, Pause, Play } from "lucide-react";
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import { Mark } from "@/components/mark";
 import { api, message, send } from "@/lib/api";
+
+const PROMISES = ["Clear lessons of 1 to 5 minutes", "Captions, title and thumbnail included", "Runs on your own AI plans, with no fee per video"];
 
 export function SignIn({ adminReady, onDone }: { adminReady: boolean; onDone: () => Promise<void> }) {
   const [withToken, setWithToken] = useState(!adminReady);
@@ -16,9 +18,17 @@ export function SignIn({ adminReady, onDone }: { adminReady: boolean; onDone: ()
           RenderMind AI
         </p>
         <div className="my-auto w-full max-w-md py-10">
-          <h1 className="headline">Turn what you know into film</h1>
-          <p className="mt-4 text-lg leading-relaxed text-soft">Paste a lesson. RenderMind AI writes it, checks it, speaks it and films it in 4K.</p>
-          <section aria-label="Sign in" className="mt-10">
+          <h1 className="headline">Your next video is one paste away</h1>
+          <p className="mt-4 text-lg leading-relaxed text-soft">Paste your lesson. RenderMind AI writes the script, checks the facts, records the voice and renders it in 4K.</p>
+          <ul className="mt-6 hidden space-y-2 sm:block">
+            {PROMISES.map((promise) => (
+              <li key={promise} className="flex items-start gap-3">
+                <Check aria-hidden className="mt-1 size-4 shrink-0 text-ember" strokeWidth={3} />
+                {promise}
+              </li>
+            ))}
+          </ul>
+          <section aria-label="Sign in" className="mt-9">
             {withToken ? <TokenForm onDone={onDone} /> : <PasswordForm onDone={onDone} />}
             {adminReady ? (
               <button onClick={() => setWithToken(!withToken)} className="text-link mt-5 min-h-11 cursor-pointer text-soft hover:text-text">
@@ -117,7 +127,7 @@ function Finish({ error, busy }: { error: string; busy: boolean }) {
         </p>
       )}
       <button disabled={busy} className="button-main min-h-12 w-full text-[1.0625rem]">
-        {busy ? "Signing in…" : "Sign in"}
+        {busy ? "Opening your studio…" : "Open my studio"}
       </button>
     </>
   );
