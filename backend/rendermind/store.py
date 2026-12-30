@@ -1,6 +1,8 @@
 """Database operations shared by the API and the workers."""
 
+import re
 import uuid
+from datetime import datetime, timedelta
 
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
@@ -11,6 +13,19 @@ from .db import AgentAttempt, Approval, Event, Export, Project, SceneRender, Ses
 
 GATES = ("screenplay", "storyboard", "final")
 AUTOMATIC = "Automatic approval"  # recorded as the reviewer, so it never looks like a person decided
+
+
+_IN_SERIES = re.compile(r", part (\d+) of \d+$")
+
+
+def render_rank(project: Project) -> tuple[datetime, int]:
+    """Oldest lesson first, and inside a series part 1 first.
+
+    The parts of one upload are stored one millisecond apart, with part 1 as the newest, so lists read in order.
+    """
+    found = _IN_SERIES.search(project.title)
+    part = int(found[1]) if found else 1
+    return project.created_at + timedelta(milliseconds=part - 1), part
 
 
 async def set_stage(project_id: uuid.UUID, stage: str, message: str, error: str | None = None) -> None:

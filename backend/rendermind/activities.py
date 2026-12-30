@@ -16,11 +16,11 @@ from sqlalchemy import select
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
-from . import agents, planner, produce, render, sources, store
+from . import agents, learning, planner, produce, render, sources, standard, store
 from .agents import AgentBusy, AgentOutputInvalid, AgentUnavailable, Attempt
 from .config import settings
 from .db import Export, Project, SceneRender, Session, StoryboardRow
-from .schemas import Card, Host, Scene, Storyboard
+from .schemas import Card, Host, Package, Scene, Storyboard
 
 KEPT_RULES = ("fact-check", "edited")
 
@@ -78,7 +78,7 @@ async def _render_place(project_id: uuid.UUID):  # type: ignore[no-untyped-def]
     if project is None:
         raise ApplicationError("the project was deleted", non_retryable=True)
     queue = _render_queues.setdefault(asyncio.get_running_loop(), RenderQueue(settings.render_workers))
-    return queue.place((project.created_at, project.title))
+    return queue.place(store.render_rank(project))
 
 
 async def _heartbeat() -> None:
@@ -115,17 +115,68 @@ def _members(cards: list[Card]) -> list[list[Card]]:
     return [members for _, _, members in planner.chapters(cards)]
 
 
+def _answer_file(pid: uuid.UUID, spec: list) -> Path:
+    key = hashlib.sha256(json.dumps(spec, sort_keys=True).encode()).hexdigest()[:32]
+    return settings.data_dir / "plans" / str(pid) / f"{key}.json"
+
+
+def _keep(file: Path, answer: dict) -> None:
+    file.parent.mkdir(parents=True, exist_ok=True)
+    part = file.with_suffix(f".{uuid.uuid4().hex[:8]}.part")
+    part.write_text(json.dumps(answer))
+    part.replace(file)
+
+
 def _plan_file(pid: uuid.UUID, members: list[Card], total: int | None) -> Path:
-    """The name covers everything that shapes the answer, so a changed lesson or prompt is planned again."""
+    """The name covers everything that shapes the answer, so a changed lesson or prompt is planned again.
+
+    Notes from earlier checks are left out on purpose. They change often, and a finished chapter is still good.
+    """
     spec = [
         [c.model_dump(mode="json") for c in members],
         total,
+        standard.WRITING,
+        standard.EXPLANATION,
         planner.PLAN_PROMPT,
         planner.REVIEW_PROMPT,
         planner.VisualPlan.model_json_schema(),
     ]
-    key = hashlib.sha256(json.dumps(spec, sort_keys=True).encode()).hexdigest()[:32]
-    return settings.data_dir / "plans" / str(pid) / f"{key}.json"
+    return _answer_file(pid, spec)
+
+
+def _package_file(pid: uuid.UUID, title: str, cards: list[Card]) -> Path:
+    spec = [
+        title,
+        [c.model_dump(mode="json") for c in cards],
+        standard.WRITING,
+        planner.PACKAGE_PROMPT,
+        planner.PACKAGE_REVIEW_PROMPT,
+        Package.model_json_schema(),
+    ]
+    return _answer_file(pid, spec)
+
+
+async def _package(
+    pid: uuid.UUID, title: str, digest: str, cards: list[Card], record: planner.Record, advice: str
+) -> Package | None:
+    """The opening, the thumbnail words and the listing. Without them the video uses plain fixed sentences."""
+    async with Session() as db:
+        row = await store.latest_storyboard(db, pid)
+    if row and row.content.get("source_sha256") == digest and row.content.get("package"):
+        return Package.model_validate(row.content["package"])
+    file = _package_file(pid, title, cards)
+    with contextlib.suppress(OSError, ValueError):
+        return Package.model_validate_json(file.read_text())
+    try:
+        package = await asyncio.to_thread(planner.plan_package, title, cards, record, advice)
+    except AgentOutputInvalid as exc:
+        await store.log_event(pid, "plan", f"No opening line this time: {exc}"[:400])
+        return None
+    if package:
+        _keep(file, package.model_dump(mode="json"))
+    message = f"Opening line: {package.hook}" if package else "The fact checker refused the opening line"
+    await store.log_event(pid, "plan", message)
+    return package
 
 
 async def _saved_plan(pid: uuid.UUID, digest: str, members: list[Card], total: int | None) -> dict | None:
@@ -137,7 +188,12 @@ async def _saved_plan(pid: uuid.UUID, digest: str, members: list[Card], total: i
         with contextlib.suppress(KeyError, ValidationError):
             by_id = {s["id"]: s for s in row.content["scenes"]}
             scenes = [Scene.model_validate(by_id[i]) for i in wanted]
-            if all(s.explanation for s in scenes):
+            # A storyboard from before the video standard may be too long. Its words are written again,
+            # unless a person has worked on them.
+            found = standard.check_board(Storyboard.model_validate(row.content))
+            edited = any(f["rule"] == "edited" for f in row.findings["items"])
+            fits = edited or not any(f.severity == "blocking" for f in found)
+            if fits and all(s.explanation for s in scenes):
                 kept = [
                     f for f in row.findings["items"] if f["scene_id"] in wanted and f["rule"] in KEPT_RULES
                 ]
@@ -205,23 +261,11 @@ async def list_chapters(project_id: str) -> list[int]:
     return [number for number, _, _ in planner.chapters(cards)]
 
 
-@activity.defn
-async def plan_chapter(project_id: str, chapter: int) -> dict:
-    pid = uuid.UUID(project_id)
-    _, digest, cards, part = await _source_cards(pid)
-    total = None if part else len(cards)
-    members = [c for c in cards if c.chapter == chapter]
-    if saved := await _saved_plan(pid, digest, members, total):
-        await store.log_event(
-            pid, "plan", f"Chapter {chapter}: kept the {len(members)} scenes already planned"
-        )
-        return saved
-    attempts: list[dict] = []
+@contextlib.asynccontextmanager
+async def _agent_errors():  # type: ignore[no-untyped-def]
+    """Say which faults Temporal may try again."""
     try:
-        async with _alive(), _slot("plan"):
-            scenes, findings = await asyncio.to_thread(
-                planner.plan_chapter, members, total, _recorder(attempts)
-            )
+        yield
     except AgentUnavailable as exc:
         # Sign-in and quota problems need a person. Retrying would only hide them.
         raise ApplicationError(str(exc), type="AgentUnavailable", non_retryable=True) from exc
@@ -231,20 +275,46 @@ async def plan_chapter(project_id: str, chapter: int) -> dict:
         raise ApplicationError(message, type="AgentBusy", non_retryable=True) from exc
     except AgentOutputInvalid as exc:
         raise ApplicationError(str(exc), type="AgentOutputInvalid") from exc
+
+
+@activity.defn
+async def plan_chapter(project_id: str, chapter: int) -> dict:
+    """Write and check one chapter. The first chapter also brings the package for the whole video."""
+    pid = uuid.UUID(project_id)
+    project, digest, cards, part = await _source_cards(pid)
+    total = None if part else len(cards)
+    members = [c for c in cards if c.chapter == chapter]
+    notes = (await learning.learned()).notes
+    advice = learning.as_prompt(notes)
+    plan = await _saved_plan(pid, digest, members, total)
+    attempts: list[dict] = []
+    try:
+        async with _agent_errors(), _alive(), _slot("plan"):
+            if plan:
+                message = f"Chapter {chapter}: kept the {len(members)} scenes already planned"
+            else:
+                scenes, findings = await asyncio.to_thread(
+                    planner.plan_chapter,
+                    members,
+                    total,
+                    _recorder(attempts),
+                    advice=advice,
+                    terms=len(cards),
+                )
+                plan = {
+                    "scenes": [s.model_dump(mode="json") for s in scenes],
+                    "findings": [f.model_dump(mode="json") for f in findings],
+                }
+                _keep(_plan_file(pid, members, total), plan)
+                message = f"Chapter {chapter}: {len(scenes)} scenes, {len(findings)} open findings"
+                if notes:
+                    message += f". Used {len(notes)} notes from earlier checks"
+            await store.log_event(pid, "plan", message)
+            if chapter == cards[0].chapter:
+                package = await _package(pid, project.title, digest, cards, _recorder(attempts), advice)
+                plan = {**plan, "package": package and package.model_dump(mode="json")}
     finally:
         await store.save_attempts(pid, attempts)
-    await store.log_event(
-        pid, "plan", f"Chapter {chapter}: {len(scenes)} scenes, {len(findings)} open findings"
-    )
-    plan = {
-        "scenes": [s.model_dump(mode="json") for s in scenes],
-        "findings": [f.model_dump(mode="json") for f in findings],
-    }
-    file = _plan_file(pid, members, total)
-    file.parent.mkdir(parents=True, exist_ok=True)
-    part = file.with_suffix(f".{uuid.uuid4().hex[:8]}.part")
-    part.write_text(json.dumps(plan))
-    part.replace(file)
     return plan
 
 
@@ -256,8 +326,10 @@ async def save_storyboard(project_id: str, plans: list[dict]) -> int:
     visuals = {c.number: scenes[f"card-{c.number:03}"].visual for c in cards}
     explanations = {c.number: scenes[f"card-{c.number:03}"].explanation for c in cards}
     host = Host(name=settings.host_name, role=settings.host_role) if settings.host_name else None
+    packaged = next((p["package"] for p in plans if p.get("package")), None)
+    package = Package.model_validate(packaged) if packaged else None
     board = planner.build_storyboard(
-        project.title, digest, cards, visuals, explanations, host, settings.host_spoken, part
+        project.title, digest, cards, visuals, explanations, host, settings.host_spoken, part, package
     )
     findings = [f for p in plans for f in p["findings"]]
     findings += [f.model_dump(mode="json") for f in planner.check_storyboard(board, cards)]

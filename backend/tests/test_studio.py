@@ -11,7 +11,7 @@ from rendermind.db import Export, Project, Session
 from rendermind.produce import sha256
 from rendermind.schemas import Finding, Network, Storyboard
 
-from .conftest import SOURCE
+from .conftest import EXPLANATION, SOURCE
 from .test_api import WORDS, client, decide, project, upload  # noqa: F401
 
 pytestmark = pytest.mark.usefixtures("database")
@@ -46,7 +46,12 @@ async def finish_scene(pid, folder, scene_id="card-001"):
     folder.mkdir(exist_ok=True)
     (folder / "voice.wav").write_bytes(b"RIFF")
     (folder / "poster.jpg").write_bytes(b"poster")
-    result = {"directory": str(folder), "seconds": 2.0, "cues": [{"start": 0, "end": 1, "text": "Hi"}]}
+    result = {
+        "key": "fake",
+        "directory": str(folder),
+        "seconds": 2.0,
+        "cues": [{"start": 0, "end": 1, "text": "Hi"}],
+    }
     await store.scene_progress(pid, 1, scene_id, "done", 60, 60, result)
 
 
@@ -171,7 +176,13 @@ async def sample(tmp_path):
     stored.write_text(SOURCE)
     digest, cards = sources.parse_cards(stored)
     stored.rename(data / "sources" / f"{digest}.md")
-    board = planner.build_storyboard("Mini", digest, cards, {c.number: Network(layers=[2, 2]) for c in cards})
+    board = planner.build_storyboard(
+        "Mini",
+        digest,
+        cards,
+        {c.number: Network(layers=[2, 2]) for c in cards},
+        {c.number: EXPLANATION for c in cards},
+    )
     folder, scene = data / "exports" / "host-sample", data / "scenes" / "key"
     folder.mkdir(parents=True, exist_ok=True)
     scene.mkdir(parents=True, exist_ok=True)
@@ -184,7 +195,14 @@ async def sample(tmp_path):
         "measured": {},
     }
     (folder / "qa-report.json").write_text(json.dumps(report))
-    result = {"scene_id": "title", "frames": 30, "seconds": 1.0, "directory": str(scene), "cues": []}
+    result = {
+        "scene_id": "title",
+        "key": "fake",
+        "frames": 30,
+        "seconds": 1.0,
+        "directory": str(scene),
+        "cues": [],
+    }
     (scene / "result.json").write_text(json.dumps(result))
     yield folder
     await demo.remove()

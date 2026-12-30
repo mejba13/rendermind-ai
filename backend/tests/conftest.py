@@ -10,6 +10,8 @@ os.environ["RENDERMIND_DATA_DIR"] = tempfile.mkdtemp(prefix="rendermind-test-")
 os.environ["RENDERMIND_API_TOKEN"] = "t" * 40
 os.environ["RENDERMIND_HOST_NAME"] = ""
 os.environ["RENDERMIND_AUTO_APPROVE"] = "false"
+os.environ["RENDERMIND_ADMIN_USER"] = ""
+os.environ["RENDERMIND_ADMIN_PASSWORD_HASH"] = ""
 
 import asyncpg
 import pytest
@@ -25,6 +27,9 @@ SOURCE = """# Mini
 ## Chapter 2: More
 3. **RAG** — Retrieve documents first, then answer.
 """
+
+# Long enough that three terms make a video of the standard length.
+EXPLANATION = " ".join(["A spam filter reads each new message and compares it with old ones."] * 7)
 
 
 def _connect(database: str):

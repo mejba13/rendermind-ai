@@ -14,7 +14,15 @@ scripts/setup.sh                     # once: secrets, voice model, database
 scripts/dev.sh                       # API, worker and studio
 ```
 
-Open http://127.0.0.1:53100 and sign in with `RENDERMIND_API_TOKEN` from `.env`.
+Open http://127.0.0.1:53100. To set your sign-in name and password, run one of these once and restart the studio:
+
+```bash
+cd backend
+uv run python -m rendermind.admin                     # you type the password, only its hash is saved
+uv run python -m rendermind.admin --generate <name>   # a strong password, written to LOGIN.txt (ignored by Git)
+```
+
+Until then, sign in with `RENDERMIND_API_TOKEN` from `.env`.
 
 To fill the studio with two finished sample videos, if they are in `data/exports/`:
 
@@ -38,8 +46,8 @@ uv run python -m rendermind.demo --remove   # take out, the files stay
 
 ## How a video is made
 
-1. **Ingest.** Upload a `.md` or `.txt` list of terms. Every definition keeps its line number and file hash.
-2. **Plan.** Claude Code picks a picture for each term. Codex checks it independently. Problems go back for up to two repairs.
+1. **Ingest.** Paste any text, or upload a `.md` or `.txt` list of terms. Every definition keeps its line number and file hash. A long lesson becomes a series of videos of 1 to 5 minutes.
+2. **Plan.** Claude Code writes the explanations, the pictures, the opening, the title and the thumbnail words. Codex checks them independently. Problems go back for up to two repairs.
 3. **Your review.** You approve the screenplay and the storyboard. Nothing renders in 4K before that.
 4. **Render.** Local voice, Blender scenes, captions timed from the voice model.
 5. **Check.** FFprobe and FFmpeg measure the finished file.
@@ -55,4 +63,4 @@ RENDERMIND_VOICE=am_michael          # any Kokoro voice
 RENDERMIND_AUTO_APPROVE=true         # continue without you when the checks find no blocking problem
 ```
 
-More: [architecture](docs/ARCHITECTURE.md), [testing](docs/TESTING.md), [security](docs/SECURITY.md), [decisions](docs/adr/README.md).
+Every video follows the [video standard](docs/VIDEO_STANDARD.md). More: [architecture](docs/ARCHITECTURE.md), [testing](docs/TESTING.md), [security](docs/SECURITY.md), [decisions](docs/adr/README.md).

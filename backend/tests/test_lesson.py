@@ -70,7 +70,7 @@ def test_pasted_text_becomes_a_lesson_the_studio_can_read(agents, tmp_path):
     ]
     assert {c.evidence.origin for c in cards} == {"supplementary"}
     assert result["notes"] == ["Weight: not right", "An advert."]
-    parts = sources.split(result["text"], 1)
+    parts = sources.split(result["text"], [1, 1])
     assert NEURON["quote"] in parts[0] and WEIGHT["quote"] in parts[1]
 
 

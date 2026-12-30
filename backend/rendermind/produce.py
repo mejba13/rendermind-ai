@@ -9,7 +9,7 @@ import uuid
 from collections.abc import Callable
 from pathlib import Path
 
-from . import captions, media, render, voice
+from . import captions, media, publish, render, standard, voice
 from .config import settings
 from .schemas import Artifact, Cue, Finding, Scene, Storyboard
 
@@ -126,8 +126,8 @@ def assemble(board: Storyboard, results: list[SceneResult], size: tuple[int, int
         cues += [
             Cue(start=round(c.start + offset, 3), end=round(c.end + offset, 3), text=c.text) for c in r.cues
         ]
-        if scene.kind != "card":
-            marks.append(f"{int(offset) // 60:02}:{int(offset) % 60:02} {scene.title}")
+        if scene.kind != "chapter":
+            marks.append((offset, r.seconds, "Recap" if scene.kind == "outro" else scene.title))
         offset += r.seconds
     (out / "captions.srt").write_text(captions.to_srt(cues))
     (out / "captions.vtt").write_text(captions.to_vtt(cues))
@@ -137,10 +137,14 @@ def assemble(board: Storyboard, results: list[SceneResult], size: tuple[int, int
         [d / "video.mp4" for d in dirs], [d / "voice.wav" for d in dirs], out / "captions.srt", master
     )
     facts, findings = media.verify(master, size, offset)
+    findings += standard.check_file(float(facts.get("seconds", offset)))
     findings += (
         captions.check(cues, offset) + media.inspect(master) + [f for r in results for f in r.findings]
     )
-    (out / "chapters.txt").write_text("\n".join(marks) + "\n")
+    chapters = publish.chapter_marks(marks)
+    (out / "chapters.txt").write_text("\n".join(chapters) + "\n")
+    if listing := publish.youtube_text(board, chapters):
+        (out / "youtube.txt").write_text(listing)
     (out / "storyboard.json").write_text(board.model_dump_json(indent=2))
     (out / "evidence.json").write_text(
         json.dumps(

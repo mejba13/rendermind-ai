@@ -13,7 +13,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from fastapi import FastAPI, Form, HTTPException, Request, Response, UploadFile
+from fastapi import Cookie, FastAPI, Form, Header, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field, StringConstraints, ValidationError
 from sqlalchemy import delete, select
@@ -26,9 +26,9 @@ from temporalio.client import Client, WorkflowExecutionStatus
 from temporalio.common import WorkflowIDConflictPolicy
 from temporalio.service import RPCError, RPCStatusCode
 
-from . import agents, cleanup, lesson, planner, sources, store, studio
+from . import agents, auth, cleanup, lesson, planner, sources, standard, store, studio
 from .activities import KEPT_RULES, still_path
-from .auth import Guard, signed_in
+from .auth import Guard
 from .config import settings
 from .db import AgentAttempt, Approval, Claim, Event, Project, SceneRender, Session, Source
 from .schemas import EXPLANATION_MAX, Finding, Scene, Storyboard, Visual
@@ -40,6 +40,7 @@ BUNDLE = {
     "captions.srt",
     "captions.vtt",
     "chapters.txt",
+    "youtube.txt",
     "storyboard.json",
     "evidence.json",
     "qa-report.json",
@@ -59,14 +60,24 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost
 app.include_router(studio.router)
 
 
-class Token(BaseModel):
-    token: str
+@app.get("/api/session")
+def session(authorization: Annotated[str, Header()] = "", rm_session: Annotated[str, Cookie()] = "") -> dict:
+    """Open to everyone, so the page can choose between the studio and the sign-in screen before it draws."""
+    try:
+        user = auth.signed_in(authorization, rm_session)
+    except HTTPException:
+        user = None
+    return {"user": user, "admin_ready": auth.admin_ready()}
 
 
-@app.post("/api/session", status_code=204)
-def sign_in(body: Token, response: Response) -> None:
-    signed_in(authorization=f"Bearer {body.token}")
-    response.set_cookie("rm_token", body.token, httponly=True, samesite="strict", max_age=30 * 86400)
+@app.post("/api/session")
+def sign_in(body: auth.SignIn, response: Response) -> dict[str, str]:
+    return {"user": auth.sign_in(body, response)}
+
+
+@app.delete("/api/session", status_code=204)
+def sign_out(response: Response) -> None:
+    response.delete_cookie(auth.COOKIE, httponly=True, samesite="strict")
 
 
 @app.get("/api/health")
@@ -125,16 +136,6 @@ async def agent_readiness() -> dict[str, str | None]:
             state = {str(k): v for k, v in (await asyncio.to_thread(agents.readiness)).items()}
             _readiness = (time.monotonic(), state)
     return state
-
-
-async def _paused(request: Request, project_id: uuid.UUID) -> bool | None:
-    """None means the workflow did not answer, which the studio shows as unknown."""
-    try:
-        return await _handle(request, project_id).query(
-            ProductionWorkflow.paused, rpc_timeout=timedelta(seconds=2)
-        )
-    except Exception:
-        return None
 
 
 def _not_demo(project: Project) -> None:
@@ -215,15 +216,28 @@ async def read_draft(draft_id: uuid.UUID) -> dict[str, Any]:
     return _drafts[draft_id]
 
 
+class LessonText(BaseModel):
+    text: str = Field(min_length=1, max_length=sources.MAX_BYTES)
+
+
+@app.post("/api/lessons/parts", dependencies=Guard)
+async def lesson_parts(body: LessonText) -> dict[str, list[int]]:
+    """How the studio would cut this lesson, so a person sees it before anything is created."""
+    try:
+        cards = await asyncio.to_thread(sources.parse_text, body.text)
+    except sources.SourceError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return {"parts": standard.plan_parts(cards)}
+
+
 @app.post("/api/projects", status_code=201, dependencies=Guard)
 async def create_project(
     title: Annotated[str, Form(min_length=1, max_length=80)],
     audience: Annotated[str, Form(min_length=1, max_length=80)],
     rights: Annotated[Literal["owned", "licensed", "public-domain"], Form()],
     file: UploadFile,
-    per_video: Annotated[int, Form(ge=0, le=100)] = 0,
 ) -> dict[str, Any]:
-    """One project for each video. `per_video` cuts a long lesson into a series; 0 keeps it whole."""
+    """One project for each video. A lesson that needs more than five minutes becomes a series."""
     data = await file.read(sources.MAX_BYTES + 1)
     name = Path(file.filename or "").name
     if Path(name).suffix.lower() not in {".md", ".txt"}:
@@ -236,9 +250,10 @@ async def create_project(
     except sources.SourceError as exc:
         raise HTTPException(422, str(exc)) from exc
     files, titles, names = [path], [title], [name]
-    if 0 < per_video < len(cards):
+    sizes = standard.plan_parts(cards)
+    if len(sizes) > 1:
         try:
-            texts = await asyncio.to_thread(sources.split, data.decode("utf-8"), per_video)
+            texts = await asyncio.to_thread(sources.split, data.decode("utf-8"), sizes)
         except sources.SourceError as exc:
             raise HTTPException(422, str(exc)) from exc
         files = await asyncio.to_thread(lambda: [_store(text.encode()) for text in texts])
@@ -359,7 +374,7 @@ async def get_project(project_id: uuid.UUID, request: Request) -> dict[str, Any]
         gates = {k: bool(d) and await store.approved(db, project_id, k, d) for k, d in digests.items()}
     return {
         **_summary(project),
-        "paused": await _paused(request, project_id) if project.stage == "rendering" else False,
+        "paused": await studio.is_paused(request, project_id) if project.stage == "rendering" else False,
         "source": source and {"filename": source.filename, "sha256": source.sha256, "rights": source.rights},
         "storyboard": board
         and {

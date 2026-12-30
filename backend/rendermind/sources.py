@@ -3,6 +3,7 @@
 import hashlib
 import re
 from dataclasses import dataclass
+from itertools import accumulate
 from pathlib import Path
 
 from .schemas import Card, Evidence
@@ -33,8 +34,8 @@ def part_of(path: Path) -> Part | None:
     return Part(int(found[1]), int(found[2])) if found else None
 
 
-def split(text: str, size: int) -> list[str]:
-    """Cut a lesson into files of `size` cards, in file order. Card lines stay exactly as they were written."""
+def split(text: str, sizes: list[int]) -> list[str]:
+    """Cut a lesson into files with the given number of cards, in file order. Card lines stay exactly as they were written."""
     lines = text.splitlines()
     intro: list[str] = []
     cards: list[tuple[str, str]] = []
@@ -51,7 +52,10 @@ def split(text: str, size: int) -> list[str]:
     added = _ADDED.search(text)
     if added and added[0] not in intro:
         intro.append(added[0])
-    groups = [cards[i : i + size] for i in range(0, len(cards), size)]
+    if sum(sizes) != len(cards):
+        raise ValueError(f"the parts hold {sum(sizes)} cards, the lesson has {len(cards)}")
+    ends = list(accumulate(sizes))
+    groups = [cards[end - size : end] for size, end in zip(sizes, ends, strict=True)]
     if len(groups) > MAX_PARTS:
         raise SourceError(f"This makes {len(groups)} videos. The limit is {MAX_PARTS}")
     files = []
@@ -81,6 +85,10 @@ def parse_cards(path: Path) -> tuple[str, list[Card]]:
     except UnicodeDecodeError as exc:
         raise SourceError(f"{path.name} is not UTF-8 text") from exc
     digest = hashlib.sha256(raw).hexdigest()
+    return digest, parse_text(text, digest, path.name)
+
+
+def parse_text(text: str, digest: str = "", name: str = "The lesson") -> list[Card]:
     origin = "supplementary" if _ADDED.search(text) else "source"
     cards: list[Card] = []
     chapter = (0, "")
@@ -100,8 +108,8 @@ def parse_cards(path: Path) -> tuple[str, list[Card]]:
                 )
             )
     if not cards:
-        raise SourceError(f"{path.name} has no lines like '1. **Term** — definition'")
+        raise SourceError(f"{name} has no lines like '1. **Term** — definition'")
     numbers = [c.number for c in cards]
     if len(set(numbers)) != len(numbers):
         raise SourceError("card numbers repeat")
-    return digest, cards
+    return cards

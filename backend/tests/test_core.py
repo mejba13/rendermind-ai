@@ -1,14 +1,15 @@
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
 from pydantic import ValidationError
 
-from rendermind import captions, planner, produce, render, sources, voice
+from rendermind import captions, planner, produce, render, sources, store, voice
 from rendermind.agents import AgentBusy, AgentOutputInvalid, AgentUnavailable, Attempt
 from rendermind.policy import Provider
 from rendermind.schemas import Cue, Host, Hub, Tokens
 
-from .conftest import SOURCE
+from .conftest import EXPLANATION, SOURCE
 
 
 def attempt(output):
@@ -78,7 +79,7 @@ def test_repair_loop_only_replans_criticised_cards(cards, monkeypatch):
                     {
                         "number": n,
                         "visual": kind,
-                        "explanation": "A plain example that a beginner can picture at once. " * 10,
+                        "explanation": "A plain example that a beginner can picture at once. " * 12,
                     }
                     for n in numbers
                 ]
@@ -94,13 +95,14 @@ def test_repair_loop_only_replans_criticised_cards(cards, monkeypatch):
 
 
 def test_source_fidelity_gate_catches_changed_words(cards, visual):
-    board = planner.build_storyboard("T", "d", cards, {1: visual, 2: visual})
-    assert planner.check_storyboard(board, cards) == []
+    long = dict.fromkeys((1, 2), f"{EXPLANATION} {EXPLANATION}")
+    board = planner.build_storyboard("T", "d", cards, {1: visual, 2: visual}, long)
+    assert [f.severity for f in planner.check_storyboard(board, cards)] == ["warning"]
     changed = [
         s.model_copy(update={"body": "Something else."}) if s.id == "card-001" else s for s in board.scenes
     ]
     findings = planner.check_storyboard(board.model_copy(update={"scenes": changed}), cards)
-    assert [(f.rule, f.severity) for f in findings] == [("source-fidelity", "blocking")]
+    assert [f.rule for f in findings if f.severity == "blocking"] == ["source-fidelity"]
 
 
 def test_caption_checks_and_formats():
@@ -181,7 +183,7 @@ def test_a_split_lesson_keeps_every_card_word_for_word(tmp_path):
 
     whole = ROOT / "sources" / "introduction-to-ai-76-flashcards.md"
     _, cards = sources.parse_cards(whole)
-    files = sources.split(whole.read_text(), 10)
+    files = sources.split(whole.read_text(), [10] * 7 + [6])
     assert len(files) == 8
     seen = []
     for number, text in enumerate(files, 1):
@@ -198,7 +200,7 @@ def test_a_split_lesson_keeps_every_card_word_for_word(tmp_path):
         for c in part
     ]
     assert got == kept
-    assert sources.split(files[1], 5)[0].count("Series:") == 1
+    assert sources.split(files[1], [5, 5])[0].count("Series:") == 1
 
 
 def test_a_part_does_not_claim_to_be_the_whole_lesson(cards, visual):
@@ -227,4 +229,15 @@ def test_a_new_font_makes_new_pictures(cards, visual, monkeypatch, tmp_path):
 def test_a_series_cannot_grow_without_a_limit(intro, cards, message):
     text = intro + "\n" + "\n".join(f"{n}. **T{n}** — Meaning." for n in range(1, cards + 1))
     with pytest.raises(sources.SourceError, match=message):
-        sources.split(text, 1)
+        sources.split(text, [1] * cards)
+
+
+def test_a_series_renders_part_one_first():
+    now = datetime.now(UTC)
+    parts = [
+        SimpleNamespace(title=f"Mini, part {n} of 12", created_at=now - timedelta(milliseconds=n - 1))
+        for n in range(1, 13)
+    ]
+    older = SimpleNamespace(title="Older lesson", created_at=now - timedelta(minutes=1))
+    order = sorted([*reversed(parts), older], key=store.render_rank)
+    assert [p.title for p in order] == [older.title, *(p.title for p in parts)]

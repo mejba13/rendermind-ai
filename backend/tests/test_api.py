@@ -9,7 +9,7 @@ from rendermind.config import settings
 from rendermind.db import Export, Project, Session
 from rendermind.schemas import Finding, Network
 
-from .conftest import SOURCE
+from .conftest import EXPLANATION, SOURCE
 
 pytestmark = pytest.mark.usefixtures("database")
 AUTH = {"Authorization": f"Bearer {'t' * 40}"}
@@ -49,7 +49,13 @@ async def project(client):
     async with Session() as db:
         source = await store.latest_source(db, pid)
     digest, cards = sources.parse_cards(settings.data_dir / "sources" / f"{source.sha256}.md")
-    board = planner.build_storyboard("Mini", digest, cards, {c.number: Network(layers=[2, 2]) for c in cards})
+    board = planner.build_storyboard(
+        "Mini",
+        digest,
+        cards,
+        {c.number: Network(layers=[2, 2]) for c in cards},
+        {c.number: EXPLANATION for c in cards},
+    )
     await store.add_storyboard(pid, board.model_dump(mode="json"), board.digest(), [])
     return pid
 

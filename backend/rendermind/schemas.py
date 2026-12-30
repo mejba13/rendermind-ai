@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 SCHEMA_VERSION = 1
-EXPLANATION_MAX = 1000  # about a minute of speech
+EXPLANATION_MAX = 1000  # what storage accepts; standard.py sets the length agents aim for
 Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=24)]
 
 
@@ -193,11 +193,28 @@ class Scene(Artifact):
     host: Host | None = None
 
 
+Line = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[^\n*#]+$")]
+
+
+class Package(Artifact):
+    """What makes someone press play, and what they keep. Part of the storyboard, so approvals cover it."""
+
+    hook: Annotated[Line, Field(min_length=40, max_length=160)]
+    promise: Annotated[Line, Field(min_length=30, max_length=110)]
+    takeaway: Annotated[Line, Field(min_length=40, max_length=160)]
+    thumbnail: Annotated[Line, Field(min_length=6, max_length=32)]
+    title: Annotated[Line, Field(min_length=20, max_length=70)]
+    description: Annotated[str, StringConstraints(strip_whitespace=True, min_length=120, max_length=700)]
+    tags: list[Annotated[Line, Field(min_length=2, max_length=30)]] = Field(min_length=5, max_length=12)
+
+
 class Storyboard(Artifact):
     schema_version: int = SCHEMA_VERSION
     title: str
     source_sha256: str
     scenes: list[Scene] = Field(min_length=1)
+    # Left out when empty, so the hash of a storyboard made before this field existed stays the same.
+    package: Package | None = Field(default=None, exclude_if=lambda p: p is None)
 
 
 class Cue(Artifact):

@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     db_port: int = 55432
     db_name: str = "rendermind"
     api_token: SecretStr = SecretStr("")
+    # Set with: python -m rendermind.admin. Without them only the token opens the studio.
+    admin_user: str = ""
+    admin_password_hash: SecretStr = SecretStr("")
     temporal_address: str = "127.0.0.1:57233"
     task_queue: str = "rendermind"
 

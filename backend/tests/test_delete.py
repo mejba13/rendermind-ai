@@ -99,16 +99,18 @@ async def test_delete_needs_the_token(client, project):  # noqa: F811
     assert (await client.delete(f"/api/projects/{project}")).status_code == 401
 
 
-async def test_upload_can_make_a_series(client):  # noqa: F811
-    form = {"title": "Mini", "audience": "All", "rights": "owned", "per_video": "2"}
-    made = (await client.post("/api/projects", data=form, files={"file": ("a.md", SOURCE)})).json()
-    assert len(made["ids"]) == 2 and made["id"] == made["ids"][0]
+async def test_a_long_lesson_becomes_a_series_by_itself(client):  # noqa: F811
+    form = {"title": "Mini", "audience": "All", "rights": "owned"}
+    lines = [f"{n}. **Term {n}** — A plain sentence that explains idea number {n}." for n in range(1, 13)]
+    long = "# Long\n## Chapter 1: Basics\n" + "\n".join(lines) + "\n"
+    planned = (await client.post("/api/lessons/parts", json={"text": long})).json()["parts"]
+    assert sum(planned) == 12 and max(planned) - min(planned) <= 1
+    made = (await client.post("/api/projects", data=form, files={"file": ("a.md", long)})).json()
+    assert len(made["ids"]) == len(planned) > 1 and made["id"] == made["ids"][0]
     async with Session() as db:
         titles = [(await db.get(Project, uuid.UUID(i))).title for i in made["ids"]]
-
-    assert titles == ["Mini, part 1 of 2", "Mini, part 2 of 2"]
+    assert titles == [f"Mini, part {n} of {len(planned)}" for n in range(1, len(planned) + 1)]
     listed = [p["title"] for p in (await client.get("/api/projects")).json()]
-    assert listed[:2] == titles
-    whole = {**form, "per_video": "0"}
-    one = (await client.post("/api/projects", data=whole, files={"file": ("a.md", SOURCE)})).json()
+    assert listed[: len(planned)] == titles
+    one = (await client.post("/api/projects", data=form, files={"file": ("a.md", SOURCE)})).json()
     assert len(one["ids"]) == 1

@@ -15,7 +15,20 @@ cd backend && uv run ruff check rendermind tests
 cd frontend && npm run typecheck && npm run lint && npm run build
 ```
 
+```bash
+cd backend && uv run python -m rendermind.admin                      # set the sign-in name and password
+cd backend && uv run python -m rendermind.admin --generate <name>    # make a password, written to LOGIN.txt (never commit it)
+```
+
 `docs/ARCHITECTURE.md` explains the modules. `docs/adr/README.md` records decisions.
+
+## Video standard
+
+**Every new video must follow `docs/VIDEO_STANDARD.md`.** It sets the length (1 to 5 minutes, decided by the content), the structure, the words, the picture, the thumbnail and the YouTube text. The numbers live in `backend/rendermind/standard.py`; a test compares them with the page, so change both together.
+
+- Agents get the writing rules from `standard.WRITING`. Do not repeat or soften them in another prompt.
+- A new rule needs a check in code. A prompt alone does not enforce anything.
+- The agents improve through `backend/rendermind/learning.py`: repeated problems add fixed advice to the next prompt. Advice is written in code. Never copy text from an agent, a lesson or a finding into another prompt, and never let an agent change code, rules or gates.
 
 ## Source of truth
 
@@ -25,7 +38,7 @@ cd frontend && npm run typecheck && npm run lint && npm run build
 textutil -convert txt -output <scratch-path>/prd.txt RenderMind_AI_PRD_v1.0.docx
 ```
 
-The PRD is a proposed draft, not an approved spec. These points are still open, so ask instead of assuming: lesson duration, supported input formats, pilot hardware, renderer (Cycles or Eevee), default voice and TTS license, retention, and hosting.
+The PRD is a proposed draft, not an approved spec. These points are still open, so ask instead of assuming: supported input formats, pilot hardware, renderer (Cycles or Eevee), default voice and TTS license, retention, and hosting.
 
 ## Target architecture (Redis, pgvector search and Three.js are not built)
 

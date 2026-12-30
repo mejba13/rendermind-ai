@@ -13,14 +13,17 @@ Studio (Next.js :53100) → API (FastAPI :58080) → Temporal (:57233) → worke
 | `agents.py` | Claude Code and Codex adapters |
 | `schemas.py` | Every artifact that agents and workers exchange |
 | `sources.py` | Reads a lesson file into cards with evidence |
-| `planner.py` | Storyboard agent, fact-check agent, repair loop, source-fidelity gate |
+| `standard.py` | The video standard: length, structure, word limits and how a lesson is cut into parts |
+| `planner.py` | Storyboard, title and fact-check agents, repair loop, source-fidelity gate |
+| `learning.py` | Counts repeated problems and picks advice for the next prompts |
+| `publish.py` | Chapter times and the text for YouTube |
 | `voice.py`, `captions.py` | Narration, caption timing, SRT and VTT |
 | `render.py`, `blender/scene.py` | Sandboxed Blender run and the trusted scene template |
 | `media.py`, `produce.py` | Encoding, assembly, technical checks, content-addressed scene cache |
 | `workflow.py`, `activities.py`, `worker.py` | Durable execution |
 | `store.py`, `db.py`, `api.py` | State, approvals, HTTP commands |
 | `studio.py` | Read-only lists for the studio screens, plus the cover choice |
-| `auth.py` | The token check that both routers share |
+| `auth.py`, `admin.py` | Sign-in, sessions and the command that sets the administrator |
 | `demo.py` | Adds or removes the demo projects |
 
 ## Rules that hold the design together
@@ -35,7 +38,7 @@ Studio (Next.js :53100) → API (FastAPI :58080) → Temporal (:57233) → worke
 
 ## Studio
 
-`frontend/lib/pipeline.ts` turns stored project data into stages, roles and the next step. Every screen uses it, so they cannot disagree. A role is only shown as working when the stored data says so. `components/shell.tsx` holds the navigation and system health. Colours live in `app/globals.css`. A moving orange gradient always means running work. Yellow means a person must act, pink-red means a problem, cream means done and green means a system is ready.
+`frontend/lib/pipeline.ts` turns stored project data into stages, roles and the next step. Every screen uses it, so they cannot disagree. A role is only shown as working when the stored data says so. `components/shell.tsx` asks who is signed in before it draws anything, then holds the navigation and system health. The dashboard shows the current production as film (`screening.tsx`) and every waiting video as a track of scenes (`timeline.tsx`). Colours live in `app/globals.css`. A moving orange gradient always means running work. Yellow means a person must act, pink-red means a problem, cream means done and green means a system is ready.
 
 ## Agent roles
 
@@ -50,7 +53,8 @@ The PRD's roles are responsibilities, not separate processes.
 | Remediation | Repair loop in `planner.plan_chapter` |
 | Voice, captions, animation, composition | Local workers |
 | Quality assurance | Codex for content; `render.check_layout`, `media.verify` and `media.inspect` for the file |
-| Thumbnail, SEO, publishing | Not built |
+| Opening, title, thumbnail words, YouTube text | Claude Code, checked by Codex (`planner.plan_package`) |
+| Publishing | Not built |
 
 ## Data
 

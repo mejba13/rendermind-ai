@@ -5,25 +5,41 @@ import shutil
 import uuid
 from collections import defaultdict
 from dataclasses import dataclass, field
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import lesson, render, sources, store
+from . import learning, lesson, render, sources, standard, store
 from .auth import Guard
 from .config import settings
 from .db import Approval, Claim, Event, Export, Project, SceneRender, Session, Source, StoryboardRow
 from .policy import ALLOWED, Provider
+from .workflow import ProductionWorkflow
 
 router = APIRouter(prefix="/api", dependencies=Guard)
 
 WORKING = {"planning", "storyboarding", "rendering", "assembling"}
+
+
+async def is_paused(request: Request, project_id: uuid.UUID) -> bool | None:
+    """None means the workflow did not answer, which the studio shows as unknown."""
+    try:
+        handle = request.app.state.temporal.get_workflow_handle(f"production-{project_id}")
+        return await handle.query(ProductionWorkflow.paused, rpc_timeout=timedelta(seconds=2))
+    except Exception:
+        return None
+
+
+async def _paused_projects(request: Request, found: list["Snapshot"]) -> dict[uuid.UUID, bool | None]:
+    ids = [s.project.id for s in found if s.project.stage == "rendering"]
+    return dict(zip(ids, await asyncio.gather(*(is_paused(request, i) for i in ids)), strict=True))
 
 
 @dataclass
@@ -36,6 +52,7 @@ class Snapshot:
     digest: str | None = None
     scenes: int = 0
     first_scene: str | None = None
+    thumbnail: str | None = None
     warnings: int = 0
     blocking: int = 0
     export: Export | None = None
@@ -80,6 +97,7 @@ class Snapshot:
             "cover": p.cover_scene or self.first_scene,
             "revision": self.revision,
             "digest": self.digest,
+            "thumbnail": self.thumbnail,
             "scenes": self.scenes,
             "rendered": self.renders.get("done", 0),
             "failed_scenes": self.renders.get("failed", 0),
@@ -106,15 +124,17 @@ async def snapshots(db: AsyncSession) -> list[Snapshot]:
         StoryboardRow.digest,
         func.jsonb_array_length(scenes),
         scenes[0]["id"].astext,
+        StoryboardRow.content["package"]["thumbnail"].astext,
         StoryboardRow.findings,
     )
-    for pid, revision, digest, count, first, findings in await db.execute(
+    for pid, revision, digest, count, first, words, findings in await db.execute(
         boards.ext(distinct_on(StoryboardRow.project_id)).order_by(
             StoryboardRow.project_id, StoryboardRow.revision.desc()
         )
     ):
         s, levels = found[pid], [f["severity"] for f in findings["items"]]
-        s.revision, s.digest, s.scenes, s.first_scene = revision, digest, count, first
+        s.revision, s.digest, s.scenes = revision, digest, count
+        s.first_scene, s.thumbnail = first, words
         s.warnings, s.blocking = levels.count("warning"), levels.count("blocking")
     for export in await db.scalars(
         select(Export)
@@ -138,10 +158,17 @@ async def snapshots(db: AsyncSession) -> list[Snapshot]:
     return list(found.values())
 
 
+@router.get("/learning")
+async def what_was_learned() -> learning.Learned:
+    return await learning.learned()
+
+
 @router.get("/projects")
-async def list_projects() -> list[dict[str, Any]]:
+async def list_projects(request: Request) -> list[dict[str, Any]]:
     async with Session() as db:
-        return [s.summary() for s in await snapshots(db)]
+        found = await snapshots(db)
+    paused = await _paused_projects(request, found)
+    return [{**s.summary(), "paused": paused.get(s.project.id, False)} for s in found]
 
 
 @router.get("/overview")
@@ -175,7 +202,7 @@ async def overview() -> dict[str, Any]:
                 if r.project_id == s.project.id and r.storyboard_revision == s.revision
             ],
         }
-        for s in busy
+        for s in sorted(busy, key=lambda s: store.render_rank(s.project))
     ]
     stages = [s.project.stage for s in found.values()]
     return {
@@ -188,6 +215,7 @@ async def overview() -> dict[str, Any]:
             # A demo can be approved, but it never asks for attention.
             "pending": sum(len(s.pending) for s in found.values() if not s.project.demo),
         },
+        "auto_approve": settings.auto_approve,
         "queue": queue,
         "events": [
             {
@@ -215,10 +243,11 @@ def _video_status(s: Snapshot) -> str:
 
 
 @router.get("/videos")
-async def list_videos() -> list[dict[str, Any]]:
+async def list_videos(request: Request) -> list[dict[str, Any]]:
     """One entry per production that has started. `file` is null until a real file exists."""
     async with Session() as db:
         found = await snapshots(db)
+    paused = await _paused_projects(request, found)
     items = []
     for s in found:
         made = s.export
@@ -228,6 +257,7 @@ async def list_videos() -> list[dict[str, Any]]:
         items.append(
             {
                 **s.summary(),
+                "paused": paused.get(s.project.id, False),
                 "status": _video_status(s),
                 "file": made
                 and {
@@ -307,7 +337,7 @@ async def list_sources() -> list[dict[str, Any]]:
         select(Source, Project.title, Project.demo, counts.c.terms, counts.c.added)
         .join(Project, Project.id == Source.project_id)
         .outerjoin(counts, counts.c.source_id == Source.id)
-        .order_by(Project.demo, Source.created_at.desc())
+        .order_by(Project.demo, Project.created_at.desc())
     )
     async with Session() as db:
         rows = (await db.execute(query)).all()
@@ -527,4 +557,5 @@ async def read_settings() -> dict[str, Any]:
         },
         "source_limit_bytes": sources.MAX_BYTES,
         "paste_limit": lesson.MAX_CHARS,
+        "standard": standard.summary(),
     }

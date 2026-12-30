@@ -4,7 +4,7 @@ Last updated 2026-12-30. "Done" means it was built and tested here.
 
 | ID | State | Notes |
 | --- | --- | --- |
-| FR-01 | Partial | Pasted text of up to 30,000 characters, and `.md` or `.txt` definition lists. The lesson editor (Claude) sorts pasted text and must quote it for every term. Codex checks the definitions. These calls are not stored in the attempt history. No PDF, Word or media. A long lesson can be cut into a series of 10 terms for each video. No exact duration setting |
+| FR-01 | Partial | Pasted text of up to 30,000 characters, and `.md` or `.txt` definition lists. The lesson editor (Claude) sorts pasted text and must quote it for every term. Codex checks the definitions. These calls are not stored in the attempt history. No PDF, Word or media. A long lesson is cut into videos of 1 to 5 minutes. No exact duration setting |
 | FR-02 | Partial | Every definition links to a source line. No free-form fact extraction |
 | FR-03 | Partial | Pictures and explanations can be edited in the studio, and each edit needs new approvals. Definitions come from the source and cannot be edited there. Edits are fact-checked again only when automatic approval is on |
 | FR-04 | Done | Two CLI agents, strict schemas, limits, a record of every attempt, failed calls included. Sign-in is checked before planning. Busy providers are tried three times. Finished chapters are kept after a stop |
@@ -18,10 +18,10 @@ Last updated 2026-12-30. "Done" means it was built and tested here.
 | FR-12 | Done | Timing comes from the voice model |
 | FR-13 | Partial | Verified on a two-scene 4K sample. The full lesson waits for approval |
 | FR-14 | Not built | P1, vertical Shorts |
-| FR-15 | Partial | P1. Any scene picture can be chosen as the cover and downloaded. Branded 1920×1080 JPEG covers include the title and part number. No agent variants or metadata |
+| FR-15 | Partial | P1. Any scene picture can be chosen as the cover and downloaded. Branded 1920×1080 JPEG covers show the words an agent wrote, or the title. The agent also writes title, description and tags. No variants to choose from |
 | FR-16 | Partial | Content, layout and file checks. No speech-to-text check of the narration |
 | FR-17 | Done | Three gates tied to exact hashes. `RENDERMIND_AUTO_APPROVE` lets the server approve work without blocking problems. It is off by default and recorded as automatic |
-| FR-18 | Partial | Files download one by one. There is no zip, thumbnail or title metadata |
+| FR-18 | Partial | Files download one by one. `youtube.txt` holds title, description, chapters and tags. There is no zip, and the thumbnail is downloaded from its own page |
 | FR-19, FR-20 | Not built | P1, YouTube |
 
 | ID | State | Notes |
@@ -32,16 +32,24 @@ Last updated 2026-12-30. "Done" means it was built and tested here.
 | NFR-04 | Done | Two render slots shared by all productions, a disk limit, updates every 2 seconds |
 | NFR-05 | Partial | Events and agent timing are stored. No resource metrics |
 | NFR-06 | Partial | Types, migrations and tests exist. Restore has not been rehearsed |
-| NFR-07 | Partial | Labels, focus styles and responsive layout. No full accessibility audit |
+| NFR-07 | Partial | Labels, focus styles, responsive layout, reduced motion. An automatic WCAG A and AA scan is clean. No test with a screen reader |
+
+## Beyond the PRD
+
+| Part | State | Notes |
+| --- | --- | --- |
+| Video standard | Partial | Rules and checks are built. Real agents planned one video of 5 terms with them (251 seconds by the estimate, no open finding). No video made under the standard has been rendered yet |
+| Learning from checks | Done | Prompt feedback only, no model is trained. No repeated problem is recorded yet, so no advice is in use |
+| Sign-in | Done | One administrator with a password, plus the studio token |
 
 ## Studio screens
 
 | Screen | State | Limits |
 | --- | --- | --- |
 | Dashboard, Projects, Videos, Approvals | Done | A video is deleted from Videos or from its project page. It cannot be undone |
-| New production | Done | Paste text or upload a file. One format (16:9), one template (visual glossary), separate captions. One video or a series. The other options are shown as "Not built yet" |
+| New production | Done | Paste text or upload a file. One format (16:9), one template (visual glossary), separate captions. The number of videos follows from the length. The other options are shown as "Not built yet" |
 | Sources | Done | Read only |
-| Harness | Done | Shows 13 roles and 2 approvals. Research and Publishing are marked "Not built". The running state was only tested with changed sample data, not with a real 4K run |
+| Harness | Done | Shows 14 roles and 2 approvals. Research and Publishing are marked "Not built". The running state was only tested with changed sample data, not with a real 4K run |
 | Thumbnails | Partial | See FR-15 |
 | Settings | Done | Read only. Values change in `.env` |
 
