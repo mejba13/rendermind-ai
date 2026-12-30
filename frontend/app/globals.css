@@ -47,6 +47,25 @@ body {
   @apply min-h-11 w-full rounded-md border border-line bg-ink px-3 py-2 text-text placeholder:text-soft/70;
 }
 
+@utility meter {
+  appearance: none;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--color-line);
+
+  &::-webkit-progress-bar {
+    background: var(--color-line);
+  }
+
+  &::-webkit-progress-value {
+    background: var(--color-cyan);
+  }
+
+  &::-moz-progress-bar {
+    background: var(--color-cyan);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;

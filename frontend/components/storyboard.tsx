@@ -1,136 +1,121 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { api, type Finding, message, type Project, type Scene, send } from "@/lib/api";
+import { useEffect, useRef, useState } from "react";
+import { Findings } from "@/components/findings";
+import { Still } from "@/components/still";
+import { VisualForm } from "@/components/visual-form";
+import { chaptersOf, editable, type Project, termNumber } from "@/lib/api";
 
-function Still({ project, scene, className }: { project: Project; scene: Scene; className: string }) {
-  const [missing, setMissing] = useState("");
-  // The last drawing event is part of the key, so a missing picture is requested again once it exists.
-  const drawn = project.events.find((e) => e.kind === "stills")?.id ?? 0;
-  const key = `${project.storyboard!.digest}-${drawn}`;
-  if (missing === key) {
-    return <span className={`${className} grid place-items-center bg-raised p-2 text-center text-xs text-soft`}>{scene.title}</span>;
-  }
-  return (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img src={`/api/projects/${project.id}/scenes/${scene.id}/still?v=${key}`} alt="" loading="lazy" onError={() => setMissing(key)} className={className} />
-  );
-}
+const STATUS: Record<string, string> = { done: "Rendered", rendering: "Rendering", failed: "Failed" };
 
-export function Findings({ items, scenes = [], onPick }: { items: Finding[]; scenes?: Scene[]; onPick?: (id: string) => void }) {
-  if (items.length === 0) return <p className="text-soft">No problems found.</p>;
-  return (
-    <ul className="space-y-2">
-      {items.map((f, i) => (
-        <li key={i} className="grid max-w-4xl grid-cols-[5rem_1fr]">
-          <span className={f.severity === "blocking" ? "font-semibold text-rose" : "font-semibold text-amber"}>
-            {f.severity === "blocking" ? "Must fix" : "Check"}
-          </span>
-          <div>
-            {f.scene_id && onPick && (
-              <button className="cursor-pointer underline underline-offset-4" onClick={() => onPick(f.scene_id!)}>
-                {scenes.find((s) => s.id === f.scene_id)?.title ?? f.scene_id}
-              </button>
-            )}
-            <p className="text-soft">{f.message}</p>
-          </div>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function VisualEditor({ project, scene, onSaved }: { project: Project; scene: Scene; onSaved: () => void }) {
-  const [error, setError] = useState("");
-
-  async function save(form: FormData) {
-    try {
-      const visual: unknown = JSON.parse(String(form.get("visual")));
-      await api(`/projects/${project.id}/scenes/${scene.id}/visual`, send("PUT", { visual, base_digest: project.storyboard!.digest }));
-      setError("");
-      onSaved();
-    } catch (e) {
-      setError(e instanceof SyntaxError ? "This is not valid JSON. Check the commas and quotes." : message(e));
-    }
-  }
-
-  return (
-    <details className="mt-4">
-      <summary className="cursor-pointer text-soft">Edit the picture</summary>
-      <form action={save} className="mt-3 space-y-3">
-        <label className="block">
-          <span className="sr-only">Picture settings as JSON</span>
-          <textarea name="visual" rows={10} spellCheck={false} defaultValue={JSON.stringify(scene.visual, null, 2)} className="field font-mono text-sm" />
-        </label>
-        <p className="text-sm text-soft">Saving makes a new version. You will need to approve it again.</p>
-        {error && (
-          <p role="alert" className="text-rose">
-            {error}
-          </p>
-        )}
-        <button className="button-quiet">Save new version</button>
-      </form>
-    </details>
-  );
-}
-
-export function Storyboard({ project, onSaved }: { project: Project; onSaved: () => void }) {
+export function Storyboard({ project, onSaved }: { project: Project; onSaved: () => Promise<void> }) {
   const board = project.storyboard!;
   const scenes = board.content.scenes;
-  const [picked, setPicked] = useState(scenes[1]?.id ?? scenes[0].id);
-  const preview = useRef<HTMLDivElement>(null);
-  const scene = scenes.find((s) => s.id === picked) ?? scenes[0];
+  const [picked, setPicked] = useState(scenes[0].id);
+  const viewer = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const index = Math.max(0, scenes.findIndex((s) => s.id === picked));
+  const scene = scenes[index];
+  const renders = new Map(project.renders.map((r) => [r.scene_id, r]));
+  const flagged = new Set(board.findings.map((f) => f.scene_id));
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+      const typing = e.target instanceof Element && e.target.closest("input, textarea, select, video");
+      if (!step || typing || e.metaKey || e.ctrlKey || e.altKey) return;
+      e.preventDefault();
+      setPicked((id) => scenes[Math.min(scenes.length - 1, Math.max(0, scenes.findIndex((s) => s.id === id) + step))].id);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [scenes]);
+
+  // Scroll the list only. scrollIntoView would also move the page under the reader.
+  useEffect(() => {
+    const box = list.current;
+    const row = box?.querySelector<HTMLElement>('[aria-current="true"]');
+    if (!box || !row) return;
+    const top = row.getBoundingClientRect().top - box.getBoundingClientRect().top;
+    if (top < 40 || top > box.clientHeight - row.offsetHeight) box.scrollTop += top - box.clientHeight / 2;
+  }, [picked]);
+
   const pick = (id: string) => {
     setPicked(id);
-    preview.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+    const top = viewer.current?.getBoundingClientRect().top ?? 0;
+    if (top < 0) viewer.current?.scrollIntoView({ block: "start" });
   };
-  const renders = new Map(project.renders.map((r) => [r.scene_id, r]));
-  const reels: Scene[][] = [];
-  for (const s of scenes) {
-    if (s.kind !== "card" || reels.length === 0) reels.push([s]);
-    else reels[reels.length - 1].push(s);
-  }
 
   return (
-    <div className="space-y-10">
-      <div ref={preview} className="grid scroll-mt-4 gap-6 lg:grid-cols-[minmax(0,1fr)_24rem]">
-        <Still project={project} scene={scene} className="aspect-video w-full rounded-lg object-cover" />
-        <section aria-live="polite">
-          <h2 className="font-display text-2xl font-semibold">{scene.title}</h2>
-          <p className="mt-3 text-lg leading-relaxed">{scene.narration}</p>
-          {scene.evidence.map((e) => (
-            <p key={e.line} className="mt-3 text-sm text-soft">
-              {e.origin === "source" ? "From the source" : "Supplementary definition, needs your check"}, line {e.line}
+    <div className="space-y-12">
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div ref={viewer} className="scroll-mt-4 space-y-5">
+          <Still project={project} scene={scene} className="aspect-video w-full rounded-lg object-cover" />
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-soft tabular-nums" aria-live="polite">
+              <span className="sr-only">{scene.title}, </span>Scene {index + 1} of {scenes.length}
             </p>
-          ))}
-          <VisualEditor key={`${board.digest}-${scene.id}`} project={project} scene={scene} onSaved={onSaved} />
-        </section>
+            <div className="flex gap-2">
+              <button className="button-quiet" disabled={index === 0} onClick={() => setPicked(scenes[index - 1].id)}>
+                Previous
+              </button>
+              <button className="button-quiet" disabled={index === scenes.length - 1} onClick={() => setPicked(scenes[index + 1].id)}>
+                Next
+              </button>
+            </div>
+          </div>
+          <section className="max-w-[70ch]">
+            <h2 className="font-display text-2xl font-semibold">{scene.title}</h2>
+            <p className="mt-2 text-lg leading-relaxed">{scene.narration}</p>
+            {scene.evidence.map((e) => (
+              <p key={e.line} className="mt-2 text-sm text-soft">
+                {e.origin === "source" ? "Definition from your source" : "Definition added to your source, so check it"}, line {e.line}
+              </p>
+            ))}
+            {board.findings
+              .filter((f) => f.scene_id === scene.id)
+              .map((f, i) => (
+                <p key={i} className={`mt-3 ${f.severity === "blocking" ? "text-rose" : "text-amber"}`}>
+                  {f.message}
+                </p>
+              ))}
+          </section>
+          {editable(project) && <VisualForm key={`${board.digest}-${scene.id}`} project={project} scene={scene} onSaved={onSaved} />}
+        </div>
+
+        <nav aria-label="Scenes" className="lg:relative">
+          <div ref={list} tabIndex={-1} className="max-h-96 overflow-y-auto rounded-lg bg-panel lg:absolute lg:inset-x-0 lg:top-0 lg:max-h-full">
+            {chaptersOf(scenes).map((chapter) => (
+              <section key={chapter[0].id}>
+                <h3 className="sticky top-0 z-10 bg-panel px-3 pt-4 pb-2 text-sm font-semibold text-soft">{chapter[0].title}</h3>
+                <ul>
+                  {chapter.map((s) => {
+                    const r = renders.get(s.id);
+                    const number = termNumber(s);
+                    return (
+                      <li key={s.id}>
+                        <button onClick={() => pick(s.id)} aria-current={s.id === scene.id} className="grid w-full cursor-pointer grid-cols-[5.5rem_1fr] items-center gap-3 px-3 py-1.5 text-left hover:bg-raised/60 aria-[current=true]:bg-raised">
+                          <Still project={project} scene={s} className="aspect-video w-full rounded-sm object-cover" />
+                          <span className="min-w-0 text-sm">
+                            <span className="line-clamp-2">{number ? `${number}. ${s.title}` : s.kind === "chapter" ? "Chapter opening" : s.title}</span>
+                            {flagged.has(s.id) && <span className="block text-amber">Check</span>}
+                            {r && <span className={`block ${r.status === "failed" ? "text-rose" : r.status === "done" ? "text-soft" : "text-cyan"}`}>{STATUS[r.status] ?? r.status}</span>}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ))}
+          </div>
+        </nav>
       </div>
+
       <section>
-        <h2 className="mb-3 font-display text-xl font-semibold">Checks</h2>
+        <h2 className="mb-3 text-lg font-semibold">Checks on this version</h2>
         <Findings items={board.findings} scenes={scenes} onPick={pick} />
       </section>
-      {reels.map((reel) => (
-        <section key={reel[0].id} aria-label={reel[0].title}>
-          <h2 className="mb-3 font-display text-lg font-semibold">{reel[0].title}</h2>
-          <ul className="flex snap-x gap-1 overflow-x-auto pb-3">
-            {reel.map((s) => {
-              const r = renders.get(s.id);
-              return (
-                <li key={s.id} className="w-44 shrink-0 snap-start md:w-52">
-                  <button onClick={() => pick(s.id)} aria-pressed={s.id === scene.id} className="block w-full cursor-pointer rounded-sm border-2 border-transparent text-left aria-pressed:border-violet">
-                    <Still project={project} scene={s} className="aspect-video w-full object-cover" />
-                    <span className="block truncate px-1 py-1.5 text-sm">{s.title}</span>
-                  </button>
-                  {r && (
-                    <progress value={r.status === "done" ? 1 : r.done} max={r.status === "done" ? 1 : r.total || 1} aria-label={`${s.title} ${r.status}`} className="h-1 w-full accent-cyan" />
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      ))}
     </div>
   );
 }

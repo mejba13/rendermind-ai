@@ -7,6 +7,8 @@ const nextConfig: NextConfig = {
   },
   // Compression would hold back live progress events.
   compress: false,
+  // The badge would cover text in a studio that always runs from the dev server.
+  devIndicators: false,
   turbopack: {
     rules: {
       "*.css": {

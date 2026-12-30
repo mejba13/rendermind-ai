@@ -6,13 +6,13 @@ Last updated 2026-12-30. "Done" means it was built and tested here.
 | --- | --- | --- |
 | FR-01 | Partial | `.md` and `.txt` definition lists only. No PDF, Word, transcript or media. No duration setting |
 | FR-02 | Partial | Every definition links to a source line. No free-form fact extraction |
-| FR-03 | Partial | Storyboard pictures can be edited. Definitions come from the source and agents write a short explanation. Neither can be edited in the studio |
-| FR-04 | Done | Two CLI agents, strict schemas, limits, a record of every attempt |
+| FR-03 | Partial | Pictures and explanations can be edited in the studio, and each edit needs new approvals. Definitions come from the source and cannot be edited there. Edits are flagged, not fact-checked again |
+| FR-04 | Done | Two CLI agents, strict schemas, limits, a record of every attempt, failed calls included. Sign-in is checked before planning. Busy providers are tried three times. Finished chapters are kept after a stop |
 | FR-05 | Partial | Versions, scene cache and gates work. There is no comparison or restore screen |
 | FR-06 | Done | 12 visual templates |
 | FR-07 | Not built | P1, Three.js studio |
 | FR-08 | Partial | One 3D host with lip sync, blinks and gestures. No asset library and no other characters |
-| FR-09 | Done | Live stage, scene progress, pause, cancel, continue. No CPU or GPU metrics |
+| FR-09 | Done | Live stage, frames, time left, pause, cancel, continue. Time left has only been tested with sample data. No CPU or GPU metrics |
 | FR-10 | Not built | P1, reusable workflow templates |
 | FR-11 | Partial | Local voice works. Voice, pace and pronunciation are set in code or `.env`, not in the studio |
 | FR-12 | Done | Timing comes from the voice model |
