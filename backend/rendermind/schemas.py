@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 SCHEMA_VERSION = 1
+EXPLANATION_MAX = 1000  # about a minute of speech
 Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=24)]
 
 

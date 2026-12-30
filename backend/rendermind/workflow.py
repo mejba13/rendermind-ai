@@ -13,6 +13,9 @@ with workflow.unsafe.imports_passed_through():
 QUICK = {"start_to_close_timeout": timedelta(seconds=30), "retry_policy": RetryPolicy(maximum_attempts=5)}
 SLOW = {"heartbeat_timeout": timedelta(seconds=40), "retry_policy": RetryPolicy(maximum_attempts=3)}
 
+# Includes the time spent waiting for a free slot behind other videos. The heartbeat catches a dead worker.
+WAITS = timedelta(hours=24)
+
 
 @workflow.defn
 class ProductionWorkflow:
@@ -41,9 +44,7 @@ class ProductionWorkflow:
         self._woken = False
 
     async def _draw(self, pid: str) -> None:
-        await workflow.execute_activity(
-            act.render_stills, pid, start_to_close_timeout=timedelta(minutes=30), **SLOW
-        )
+        await workflow.execute_activity(act.render_stills, pid, start_to_close_timeout=WAITS, **SLOW)
 
     async def _stage(self, pid: str, stage: str, message: str, error: str | None = None) -> None:
         await workflow.execute_activity(act.set_stage, args=[pid, stage, message, error], **QUICK)
@@ -75,7 +76,7 @@ class ProductionWorkflow:
                         workflow.execute_activity(
                             act.plan_chapter,
                             args=[pid, c],
-                            start_to_close_timeout=timedelta(minutes=40),
+                            start_to_close_timeout=WAITS,
                             **SLOW,
                         )
                         for c in chapters[i : i + 3]
@@ -100,7 +101,7 @@ class ProductionWorkflow:
                 await workflow.execute_activity(
                     act.produce_scene,
                     args=[pid, revision, sid],
-                    start_to_close_timeout=timedelta(hours=2),
+                    start_to_close_timeout=WAITS,
                     **SLOW,
                 )
 

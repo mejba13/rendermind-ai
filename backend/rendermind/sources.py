@@ -2,6 +2,7 @@
 
 import hashlib
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
 from .schemas import Card, Evidence
@@ -9,10 +10,55 @@ from .schemas import Card, Evidence
 MAX_BYTES = 5_000_000
 _CARD = re.compile(r"^(\d+)\.\s+\*\*(.+?)\*\*\s+[—–-]\s+(.+)$")
 _CHAPTER = re.compile(r"^##\s+Chapter\s+(\d+):\s*(.+)$")
+_PART = re.compile(r"^Series: part (\d+) of (\d+)$", re.M)
+_ADDED = re.compile(r"^Definitions:\s*supplementary.*$", re.M)
 
 
 class SourceError(ValueError):
     pass
+
+
+@dataclass(frozen=True)
+class Part:
+    """Which video of a series a source file is for."""
+
+    number: int
+    of: int
+
+
+def part_of(path: Path) -> Part | None:
+    found = _PART.search(path.read_text("utf-8"))
+    return Part(int(found[1]), int(found[2])) if found else None
+
+
+def split(text: str, size: int) -> list[str]:
+    """Cut a lesson into files of `size` cards, in file order. Card lines stay exactly as they were written."""
+    lines = text.splitlines()
+    intro: list[str] = []
+    cards: list[tuple[str, str]] = []
+    chapter = ""
+    for line in lines:
+        if _CHAPTER.match(line):
+            chapter = line
+        elif _CARD.match(line):
+            cards.append((chapter, line))
+        elif not cards and not chapter and not _PART.match(line):
+            intro.append(line)
+    added = _ADDED.search(text)
+    if added and added[0] not in intro:
+        intro.append(added[0])
+    groups = [cards[i : i + size] for i in range(0, len(cards), size)]
+    files = []
+    for number, group in enumerate(groups, 1):
+        out = [*intro, "", f"Series: part {number} of {len(groups)}", ""]
+        heading = ""
+        for chapter, line in group:
+            if chapter != heading:
+                out += ["", chapter, ""]
+                heading = chapter
+            out.append(line)
+        files.append("\n".join(out).strip() + "\n")
+    return files
 
 
 def parse_cards(path: Path) -> tuple[str, list[Card]]:
@@ -24,7 +70,7 @@ def parse_cards(path: Path) -> tuple[str, list[Card]]:
     except UnicodeDecodeError as exc:
         raise SourceError(f"{path.name} is not UTF-8 text") from exc
     digest = hashlib.sha256(raw).hexdigest()
-    origin = "supplementary" if re.search(r"^Definitions:\s*supplementary", text, re.M) else "source"
+    origin = "supplementary" if _ADDED.search(text) else "source"
     cards: list[Card] = []
     chapter = (0, "")
     for number, line in enumerate(text.splitlines(), 1):

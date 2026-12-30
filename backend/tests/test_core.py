@@ -78,7 +78,7 @@ def test_repair_loop_only_replans_criticised_cards(cards, monkeypatch):
                     {
                         "number": n,
                         "visual": kind,
-                        "explanation": "A plain example that a beginner can picture at once.",
+                        "explanation": "A plain example that a beginner can picture at once. " * 10,
                     }
                     for n in numbers
                 ]
@@ -174,3 +174,47 @@ def test_a_signed_out_agent_is_not_called_again(cards, monkeypatch):
     with pytest.raises(AgentUnavailable):
         planner.review_scenes([], [], lambda *a: None)
     assert len(calls) == 1
+
+
+def test_a_split_lesson_keeps_every_card_word_for_word(tmp_path):
+    from rendermind.config import ROOT
+
+    whole = ROOT / "sources" / "introduction-to-ai-76-flashcards.md"
+    _, cards = sources.parse_cards(whole)
+    files = sources.split(whole.read_text(), 10)
+    assert len(files) == 8
+    seen = []
+    for number, text in enumerate(files, 1):
+        path = tmp_path / f"{number}.md"
+        path.write_text(text)
+        assert sources.part_of(path) == sources.Part(number, 8)
+        seen.append(sources.parse_cards(path)[1])
+    assert [len(part) for part in seen] == [10] * 7 + [6]
+    # The origin must survive too, or the warning that a person must check the definitions is lost.
+    kept = [(c.number, c.term, c.definition, c.chapter, c.chapter_title, c.evidence.origin) for c in cards]
+    got = [
+        (c.number, c.term, c.definition, c.chapter, c.chapter_title, c.evidence.origin)
+        for part in seen
+        for c in part
+    ]
+    assert got == kept
+    assert sources.split(files[1], 5)[0].count("Series:") == 1
+
+
+def test_a_part_does_not_claim_to_be_the_whole_lesson(cards, visual):
+    visuals = {1: visual, 2: visual}
+    board = planner.build_storyboard("T", "d", cards, visuals, part=sources.Part(2, 8))
+    words = " ".join(f"{s.kicker} {s.title} {s.narration}" for s in board.scenes)
+    assert "Part 2 of 8" in words and "Part 3 continues" in words
+    assert "Term 1 of" not in words and "vocabulary" not in words
+    last = planner.build_storyboard("T", "d", cards, visuals, part=sources.Part(8, 8))
+    assert "continues" not in last.scenes[-1].narration
+
+
+def test_a_new_font_makes_new_pictures(cards, visual, monkeypatch, tmp_path):
+    scene = planner.card_scene(cards[0], visual, 2)
+    before = produce.scene_key(scene, render.MASTER)
+    other = tmp_path / "other.ttf"
+    other.write_bytes(b"x")
+    monkeypatch.setattr(render, "FONTS", [other])
+    assert produce.scene_key(scene, render.MASTER) != before

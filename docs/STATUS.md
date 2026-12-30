@@ -4,21 +4,21 @@ Last updated 2026-12-30. "Done" means it was built and tested here.
 
 | ID | State | Notes |
 | --- | --- | --- |
-| FR-01 | Partial | `.md` and `.txt` definition lists only. No PDF, Word, transcript or media. No duration setting |
+| FR-01 | Partial | `.md` and `.txt` definition lists only. No PDF, Word, transcript or media. A long lesson can be cut into a series of 10 terms for each video. No exact duration setting |
 | FR-02 | Partial | Every definition links to a source line. No free-form fact extraction |
 | FR-03 | Partial | Pictures and explanations can be edited in the studio, and each edit needs new approvals. Definitions come from the source and cannot be edited there. Edits are flagged, not fact-checked again |
 | FR-04 | Done | Two CLI agents, strict schemas, limits, a record of every attempt, failed calls included. Sign-in is checked before planning. Busy providers are tried three times. Finished chapters are kept after a stop |
-| FR-05 | Partial | Versions, scene cache and gates work. There is no comparison or restore screen |
+| FR-05 | Partial | Versions, scene cache and gates work. The Versions view compares each version with the one before it. An old version cannot be restored |
 | FR-06 | Done | 12 visual templates |
 | FR-07 | Not built | P1, Three.js studio |
-| FR-08 | Partial | One 3D host with lip sync, blinks and gestures. No asset library and no other characters |
-| FR-09 | Done | Live stage, frames, time left, pause, cancel, continue. Time left has only been tested with sample data. No CPU or GPU metrics |
+| FR-08 | Partial | The illustrated 3D presenter uses lip sync, blinks and gestures. Engr Mejba Ahmed has a custom appearance and badge. No asset library and no other characters |
+| FR-09 | Done | Dashboard, harness screen and project page show live stage, frames, time left, pause, cancel, continue. Time left has only been tested with sample data. No CPU or GPU metrics |
 | FR-10 | Not built | P1, reusable workflow templates |
-| FR-11 | Partial | Local voice works. Voice, pace and pronunciation are set in code or `.env`, not in the studio |
+| FR-11 | Partial | Local voice works. Voice, pace and pronunciation are set in code or `.env`. The studio shows them and plays each recording, but cannot change them |
 | FR-12 | Done | Timing comes from the voice model |
 | FR-13 | Partial | Verified on a two-scene 4K sample. The full lesson waits for approval |
 | FR-14 | Not built | P1, vertical Shorts |
-| FR-15 | Not built | P1, thumbnails and metadata |
+| FR-15 | Partial | P1. Any scene picture can be chosen as the cover and downloaded. Branded 1920×1080 JPEG covers include the title and part number. No agent variants or metadata |
 | FR-16 | Partial | Content, layout and file checks. No speech-to-text check of the narration |
 | FR-17 | Done | Three gates tied to exact hashes |
 | FR-18 | Partial | Files download one by one. There is no zip, thumbnail or title metadata |
@@ -27,11 +27,24 @@ Last updated 2026-12-30. "Done" means it was built and tested here.
 | ID | State | Notes |
 | --- | --- | --- |
 | NFR-01 | Done | See SECURITY.md |
-| NFR-02 | Partial | No retention setting or delete button |
+| NFR-02 | Partial | A video can be deleted with its own files. No retention setting |
 | NFR-03 | Done | Restart, retry and cancel are tested |
-| NFR-04 | Done | Two render slots, a disk limit, updates every 2 seconds |
+| NFR-04 | Done | Two render slots shared by all productions, a disk limit, updates every 2 seconds |
 | NFR-05 | Partial | Events and agent timing are stored. No resource metrics |
 | NFR-06 | Partial | Types, migrations and tests exist. Restore has not been rehearsed |
 | NFR-07 | Partial | Labels, focus styles and responsive layout. No full accessibility audit |
+
+## Studio screens
+
+| Screen | State | Limits |
+| --- | --- | --- |
+| Dashboard, Projects, Videos, Approvals | Done | A video is deleted from Videos or from its project page. It cannot be undone |
+| New production | Done | One format (16:9), one template (visual glossary), separate captions. One video or a series. The other options are shown as "Not built yet" |
+| Sources | Done | Read only |
+| Harness | Done | Shows 13 roles and 2 approvals. Research and Publishing are marked "Not built". The running state was only tested with changed sample data, not with a real 4K run |
+| Thumbnails | Partial | See FR-15 |
+| Settings | Done | Read only. Values change in `.env` |
+
+The two demo projects are real sample videos from development. They can be watched and approved, but not run again.
 
 **Roadmap:** Phase 0 is complete. Phase 1 is in progress. Phases 2 to 4 have not started.

@@ -1,26 +1,20 @@
 import type { Metadata } from "next";
-import { Bricolage_Grotesque, Hanken_Grotesk } from "next/font/google";
-import Link from "next/link";
+import { Google_Sans } from "next/font/google";
+import { Shell } from "@/components/shell";
 import "./globals.css";
 
-const heading = Bricolage_Grotesque({ variable: "--font-heading", subsets: ["latin"] });
-const body = Hanken_Grotesk({ variable: "--font-body", subsets: ["latin"] });
+const type = Google_Sans({ variable: "--font-google-sans", subsets: ["latin"], fallback: ["system-ui", "sans-serif"] });
 
 export const metadata: Metadata = {
   title: "RenderMind AI",
-  description: "Turn lessons into narrated, checked 4K videos",
+  description: "Transform knowledge into cinema",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${heading.variable} ${body.variable} antialiased`}>
+    <html lang="en" className={`${type.variable} antialiased`}>
       <body className="min-h-dvh">
-        <header className="flex h-14 items-center border-b border-line px-4 md:px-8">
-          <Link href="/" className="font-display text-lg font-semibold">
-            RenderMind AI
-          </Link>
-        </header>
-        {children}
+        <Shell>{children}</Shell>
       </body>
     </html>
   );

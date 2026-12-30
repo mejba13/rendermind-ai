@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { AgentRuns } from "@/components/agent-runs";
 import { api, type Attempt, duration, message, type Project } from "@/lib/api";
 
 const CLIS = { claude_cli: { name: "Claude Code", job: "Plans the pictures and writes explanations" }, codex_cli: { name: "Codex", job: "Checks the facts" } };
@@ -27,7 +28,7 @@ export function Activity({ project }: { project: Project }) {
     <div className="space-y-12">
       <section>
         <h2 className="mb-3 text-lg font-semibold">Agents</h2>
-        <div className="overflow-x-auto">
+        <div className="relative overflow-x-auto">
           <table className="w-full min-w-[44rem] text-left">
             <thead className="text-sm text-soft">
               <tr className="border-b border-line">
@@ -48,7 +49,7 @@ export function Activity({ project }: { project: Project }) {
                       {CLIS[id].name}
                       <span className="block text-sm font-normal text-soft">{CLIS[id].job}</span>
                     </th>
-                    <td className={`py-3 pr-6 ${problem ? "text-rose" : ready ? "text-cyan" : "text-soft"}`}>{error || (ready ? (problem ?? "Ready") : "Checking…")}</td>
+                    <td className={`py-3 pr-6 ${problem ? "text-rose" : ready ? "text-leaf" : "text-soft"}`}>{error || (ready ? (problem ?? "Ready") : "Checking…")}</td>
                     <td className="py-3 pr-6">{runs.length}</td>
                     <td className="py-3 pr-6">{runs.filter((a) => a.outcome !== "valid").length}</td>
                     <td className="py-3 pr-6">{runs.length ? duration(runs.reduce((n, a) => n + a.seconds, 0)) : "None yet"}</td>
@@ -78,19 +79,7 @@ export function Activity({ project }: { project: Project }) {
         </section>
         <section>
           <h2 className="mb-3 text-lg font-semibold">Agent runs</h2>
-          {project.attempts.length === 0 && <p className="text-soft">No agent has run yet.</p>}
-          <ul className="space-y-2">
-            {project.attempts.map((a, i) => (
-              <li key={i} className="grid grid-cols-[6rem_1fr_auto] gap-3">
-                <span>{a.role}</span>
-                <span className="min-w-0 break-words text-soft">
-                  {CLIS[a.provider as Cli]?.name ?? a.provider}, {a.model ?? "model not reported"}
-                  {a.outcome !== "valid" && <span className="block text-amber">{a.outcome}</span>}
-                </span>
-                <span className="text-soft tabular-nums">{Math.round(a.seconds)} s</span>
-              </li>
-            ))}
-          </ul>
+          <AgentRuns attempts={project.attempts} />
         </section>
       </div>
     </div>

@@ -3,31 +3,35 @@
 import asyncio
 import contextlib
 import hashlib
-import hmac
 import json
 import shutil
 import time
 import uuid
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from fastapi import Cookie, Depends, FastAPI, Form, Header, HTTPException, Request, Response, UploadFile
+from fastapi import FastAPI, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field, StringConstraints, ValidationError
-from sqlalchemy import select
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.middleware.trustedhost import TrustedHostMiddleware
+from temporalio.api.enums.v1 import TaskQueueType
+from temporalio.api.taskqueue.v1 import TaskQueue
+from temporalio.api.workflowservice.v1 import DescribeTaskQueueRequest
 from temporalio.client import Client, WorkflowExecutionStatus
 from temporalio.common import WorkflowIDConflictPolicy
-from temporalio.service import RPCError
+from temporalio.service import RPCError, RPCStatusCode
 
-from . import agents, planner, sources, store
+from . import agents, cleanup, planner, sources, store, studio
 from .activities import KEPT_RULES, still_path
+from .auth import Guard, signed_in
 from .config import settings
 from .db import AgentAttempt, Approval, Claim, Event, Project, SceneRender, Session, Source
-from .schemas import Finding, Scene, Storyboard, Visual
+from .schemas import EXPLANATION_MAX, Finding, Scene, Storyboard, Visual
 from .workflow import ProductionWorkflow
 
 BUNDLE = {
@@ -50,15 +54,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     yield
 
 
-def signed_in(authorization: Annotated[str, Header()] = "", rm_token: Annotated[str, Cookie()] = "") -> None:
-    given = authorization.removeprefix("Bearer ") or rm_token
-    if not hmac.compare_digest(given.encode(), settings.api_token.get_secret_value().encode()):
-        raise HTTPException(401, "Sign in with the token from .env")
-
-
 app = FastAPI(title="RenderMind AI", lifespan=lifespan)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "test"])
-Guard = [Depends(signed_in)]
+app.include_router(studio.router)
 
 
 class Token(BaseModel):
@@ -89,7 +87,28 @@ async def health(request: Request) -> dict[str, Any]:
         checks["temporal"] = await request.app.state.temporal.service_client.check_health()
     except RPCError:
         checks["temporal"] = False
+    checks["worker"] = checks["temporal"] and await _worker_online(request)
     return checks
+
+
+async def _worker_online(request: Request) -> bool:
+    """Temporal remembers a poller for five minutes, so only a recent poll counts as online."""
+    client = request.app.state.temporal
+    try:
+        answer = await client.workflow_service.describe_task_queue(
+            DescribeTaskQueueRequest(
+                namespace=client.namespace,
+                task_queue=TaskQueue(name=settings.task_queue),
+                task_queue_type=TaskQueueType.TASK_QUEUE_TYPE_WORKFLOW,
+            ),
+            timeout=timedelta(seconds=2),
+        )
+    except RPCError:
+        return False
+    # A poll waits up to a minute before it is renewed.
+    return any(
+        time.time() - p.last_access_time.ToDatetime(tzinfo=UTC).timestamp() < 90 for p in answer.pollers
+    )
 
 
 _readiness: tuple[float, dict[str, str | None]] = (0.0, {})
@@ -118,6 +137,11 @@ async def _paused(request: Request, project_id: uuid.UUID) -> bool | None:
         return None
 
 
+def _not_demo(project: Project) -> None:
+    if project.demo:
+        raise HTTPException(409, "This is a demo project. Add your own lesson to run a production")
+
+
 async def _project(project_id: uuid.UUID) -> Project:
     async with Session() as db:
         project = await db.get(Project, project_id)
@@ -138,13 +162,9 @@ def _summary(p: Project) -> dict[str, Any]:
         "stage": p.stage,
         "error": p.error,
         "created_at": p.created_at,
+        "demo": p.demo,
+        "cover": p.cover_scene,
     }
-
-
-@app.get("/api/projects", dependencies=Guard)
-async def list_projects() -> list[dict[str, Any]]:
-    async with Session() as db:
-        return [_summary(p) for p in await db.scalars(select(Project).order_by(Project.created_at.desc()))]
 
 
 @app.post("/api/projects", status_code=201, dependencies=Guard)
@@ -153,43 +173,97 @@ async def create_project(
     audience: Annotated[str, Form(min_length=1, max_length=80)],
     rights: Annotated[Literal["owned", "licensed", "public-domain"], Form()],
     file: UploadFile,
+    per_video: Annotated[int, Form(ge=0, le=100)] = 0,
 ) -> dict[str, Any]:
+    """One project for each video. `per_video` cuts a long lesson into a series; 0 keeps it whole."""
     data = await file.read(sources.MAX_BYTES + 1)
-    project_id, name = uuid.uuid4(), Path(file.filename or "").name
+    name = Path(file.filename or "").name
     if Path(name).suffix.lower() not in {".md", ".txt"}:
         raise HTTPException(415, "Only .md and .txt sources are supported right now")
     if len(data) > sources.MAX_BYTES:
         raise HTTPException(413, "The source is larger than 5 MB")
-    # The server picks the stored name, so an uploaded name can never choose a path.
+    path = _store(data)
+    try:
+        _, cards = await asyncio.to_thread(sources.parse_cards, path)
+    except sources.SourceError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    files, titles, names = [path], [title], [name]
+    if 0 < per_video < len(cards):
+        texts = sources.split(data.decode("utf-8"), per_video)
+        files = [_store(text.encode()) for text in texts]
+        titles = [f"{title}, part {n} of {len(texts)}" for n in range(1, len(texts) + 1)]
+        names = [f"{Path(name).stem} (part {n}){Path(name).suffix}" for n in range(1, len(texts) + 1)]
+    ids = [uuid.uuid4() for _ in files]
+    now = datetime.now(UTC)
+    async with Session.begin() as db:
+        for i, (project_id, part, heading, filename) in enumerate(
+            zip(ids, files, titles, names, strict=True)
+        ):
+            # Part 1 counts as the newest, so a list that shows the newest first reads in order.
+            await _add_project(
+                db, project_id, heading, audience, rights, part, filename, now - timedelta(milliseconds=i)
+            )
+    return {"id": ids[0], "ids": ids}
+
+
+def _store(data: bytes) -> Path:
+    """The server picks the stored name, so an uploaded name can never choose a path."""
     path = settings.data_dir / "sources" / f"{hashlib.sha256(data).hexdigest()}.md"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data)
-    try:
-        digest, cards = sources.parse_cards(path)
-    except sources.SourceError as exc:
-        raise HTTPException(422, str(exc)) from exc
+    return path
+
+
+async def _add_project(
+    db: AsyncSession,
+    project_id: uuid.UUID,
+    title: str,
+    audience: str,
+    rights: str,
+    path: Path,
+    filename: str,
+    at: datetime,
+) -> None:
+    digest, cards = sources.parse_cards(path)
+    db.add(Project(id=project_id, title=title, audience=audience, created_at=at))
+    await db.flush()
+    source = Source(
+        project_id=project_id, revision=1, filename=filename, sha256=digest, path=str(path), rights=rights
+    )
+    db.add(source)
+    await db.flush()
+    db.add_all(
+        Claim(
+            source_id=source.id,
+            number=c.number,
+            term=c.term,
+            text=c.definition,
+            line=c.evidence.line,
+            origin=c.evidence.origin,
+        )
+        for c in cards
+    )
+    message = f"Read {len(cards)} terms from {filename}"
+    db.add(Event(project_id=project_id, kind="ingest", message=message, created_at=at))
+
+
+@app.delete("/api/projects/{project_id}", status_code=204, dependencies=Guard)
+async def delete_project(project_id: uuid.UUID, request: Request) -> None:
+    """Remove a video with its plan, approvals and history. Files that another project uses stay."""
+    project = await _project(project_id)
+    if not project.demo:
+        try:
+            # Terminate, because a cancelled workflow would still write a stage for a project that is gone.
+            await _handle(request, project_id).terminate(reason="project deleted")
+        except RPCError as exc:
+            if exc.status != RPCStatusCode.NOT_FOUND:
+                raise HTTPException(
+                    503, "The workflow engine did not answer, so nothing was deleted"
+                ) from exc
     async with Session.begin() as db:
-        project = Project(id=project_id, title=title, audience=audience)
-        db.add(project)
-        await db.flush()
-        source = Source(
-            project_id=project_id, revision=1, filename=name, sha256=digest, path=str(path), rights=rights
-        )
-        db.add(source)
-        await db.flush()
-        db.add_all(
-            Claim(
-                source_id=source.id,
-                number=c.number,
-                term=c.term,
-                text=c.definition,
-                line=c.evidence.line,
-                origin=c.evidence.origin,
-            )
-            for c in cards
-        )
-        db.add(Event(project_id=project_id, kind="ingest", message=f"Read {len(cards)} terms from {name}"))
-    return {"id": project_id}
+        files = [] if project.demo else await cleanup.own_files(db, project_id)
+        await db.execute(delete(Project).where(Project.id == project_id))
+    await asyncio.to_thread(cleanup.remove, files)
 
 
 @app.get("/api/projects/{project_id}", dependencies=Guard)
@@ -322,7 +396,7 @@ def _handle(request: Request, project_id: uuid.UUID):  # type: ignore[no-untyped
 @app.post("/api/projects/{project_id}/start", status_code=202, dependencies=Guard)
 async def start(project_id: uuid.UUID, request: Request) -> None:
     """Start or continue. Finished scenes are reused, so this is also the retry button."""
-    await _project(project_id)
+    _not_demo(await _project(project_id))
     await request.app.state.temporal.start_workflow(
         ProductionWorkflow.run,
         str(project_id),
@@ -361,6 +435,8 @@ class Decision(BaseModel):
 @app.post("/api/projects/{project_id}/decisions/new", status_code=201, dependencies=Guard)
 async def decide(project_id: uuid.UUID, body: Decision, request: Request) -> None:
     project = await _project(project_id)
+    if body.kind != "final":
+        _not_demo(project)
     if body.kind != "final" and project.stage in {"planning", "storyboarding"}:
         raise HTTPException(409, "The storyboard pictures are not ready yet")
     async with Session.begin() as db:
@@ -386,6 +462,11 @@ async def decide(project_id: uuid.UUID, body: Decision, request: Request) -> Non
                 message=f"{body.kind} {body.decision} by {body.reviewer}",
             )
         )
+    if project.demo:
+        # A demo has no workflow that could move it on.
+        if body.decision == "approved":
+            await store.set_stage(project_id, "approved", "Approved and ready to export")
+        return
     try:
         await _handle(request, project_id).signal(ProductionWorkflow.changed)
     except RPCError:
@@ -398,8 +479,10 @@ class VisualEdit(BaseModel):
 
 
 class ExplanationEdit(BaseModel):
-    # The same limits that the agent has, so every card keeps a similar length on screen.
-    explanation: Annotated[str, StringConstraints(strip_whitespace=True, min_length=40, max_length=240)]
+    # A person may write less than the agent, but not more.
+    explanation: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=40, max_length=EXPLANATION_MAX)
+    ]
     base_digest: str
 
 
@@ -408,6 +491,7 @@ async def _edit_scene(
 ) -> dict[str, Any]:
     """Save a new storyboard revision. The new hash has no approvals, so old ones stop counting."""
     project = await _project(project_id)
+    _not_demo(project)
     if project.stage in {"planning", "storyboarding", "rendering", "assembling"}:
         raise HTTPException(409, "Work is running on this version. Wait for it or cancel production first")
     async with Session() as db:
@@ -476,6 +560,9 @@ async def still(project_id: uuid.UUID, scene_id: str) -> FileResponse:
     found = next((s for s in (row.content["scenes"] if row else []) if s["id"] == scene_id), None)
     if found is None:
         raise HTTPException(404, "Scene not found")
+    # A finished scene shows its own frame, because the template may have changed since it was rendered.
+    if finished := await studio.scene_file(project_id, scene_id, "poster.jpg"):
+        return FileResponse(finished)
     try:
         path = still_path(Scene.model_validate(found))
     except ValidationError as exc:

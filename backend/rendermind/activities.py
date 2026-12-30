@@ -7,6 +7,7 @@ import json
 import threading
 import uuid
 from pathlib import Path
+from weakref import WeakKeyDictionary
 
 from pydantic import ValidationError
 from sqlalchemy import select
@@ -20,6 +21,15 @@ from .db import Export, Project, SceneRender, Session, StoryboardRow
 from .schemas import Card, Host, Scene, Storyboard
 
 KEPT_RULES = ("fact-check", "edited")
+
+# Shared by every production, so a series of eight videos does not start eight times the work.
+LIMITS = {"plan": 3, "still": 3, "render": settings.render_workers}
+_slots: WeakKeyDictionary[asyncio.AbstractEventLoop, dict[str, asyncio.Semaphore]] = WeakKeyDictionary()
+
+
+def _slot(kind: str) -> asyncio.Semaphore:
+    known = _slots.setdefault(asyncio.get_running_loop(), {})
+    return known.setdefault(kind, asyncio.Semaphore(LIMITS[kind]))
 
 
 async def _heartbeat() -> None:
@@ -49,14 +59,14 @@ async def _source_cards(project_id: uuid.UUID):  # type: ignore[no-untyped-def]
     digest, cards = sources.parse_cards(Path(source.path))
     if digest != source.sha256:
         raise ApplicationError("the stored source file changed on disk", non_retryable=True)
-    return project, digest, cards
+    return project, digest, cards, sources.part_of(Path(source.path))
 
 
 def _members(cards: list[Card]) -> list[list[Card]]:
     return [members for _, _, members in planner.chapters(cards)]
 
 
-def _plan_file(pid: uuid.UUID, members: list[Card], total: int) -> Path:
+def _plan_file(pid: uuid.UUID, members: list[Card], total: int | None) -> Path:
     """The name covers everything that shapes the answer, so a changed lesson or prompt is planned again."""
     spec = [
         [c.model_dump(mode="json") for c in members],
@@ -69,7 +79,7 @@ def _plan_file(pid: uuid.UUID, members: list[Card], total: int) -> Path:
     return settings.data_dir / "plans" / str(pid) / f"{key}.json"
 
 
-async def _saved_plan(pid: uuid.UUID, digest: str, members: list[Card], total: int) -> dict | None:
+async def _saved_plan(pid: uuid.UUID, digest: str, members: list[Card], total: int | None) -> dict | None:
     """Work that already exists for this chapter: first the storyboard a person may have edited, then agent output."""
     async with Session() as db:
         row = await store.latest_storyboard(db, pid)
@@ -94,8 +104,9 @@ async def _saved_plan(pid: uuid.UUID, digest: str, members: list[Card], total: i
 @activity.defn
 async def list_chapters(project_id: str) -> list[int]:
     pid = uuid.UUID(project_id)
-    _, digest, cards = await _source_cards(pid)
-    if not all(await asyncio.gather(*(_saved_plan(pid, digest, m, len(cards)) for m in _members(cards)))):
+    _, digest, cards, part = await _source_cards(pid)
+    total = None if part else len(cards)
+    if not all(await asyncio.gather(*(_saved_plan(pid, digest, m, total) for m in _members(cards)))):
         # Ask before any quota is spent, so a signed-out checker cannot waste the planner's work.
         problems = [p for p in (await asyncio.to_thread(agents.readiness)).values() if p]
         if problems:
@@ -107,9 +118,10 @@ async def list_chapters(project_id: str) -> list[int]:
 @activity.defn
 async def plan_chapter(project_id: str, chapter: int) -> dict:
     pid = uuid.UUID(project_id)
-    _, digest, cards = await _source_cards(pid)
+    _, digest, cards, part = await _source_cards(pid)
+    total = None if part else len(cards)
     members = [c for c in cards if c.chapter == chapter]
-    if saved := await _saved_plan(pid, digest, members, len(cards)):
+    if saved := await _saved_plan(pid, digest, members, total):
         await store.log_event(
             pid, "plan", f"Chapter {chapter}: kept the {len(members)} scenes already planned"
         )
@@ -130,8 +142,8 @@ async def plan_chapter(project_id: str, chapter: int) -> dict:
         )
 
     try:
-        async with _alive():
-            scenes, findings = await asyncio.to_thread(planner.plan_chapter, members, len(cards), record)
+        async with _alive(), _slot("plan"):
+            scenes, findings = await asyncio.to_thread(planner.plan_chapter, members, total, record)
     except AgentUnavailable as exc:
         # Sign-in and quota problems need a person. Retrying would only hide them.
         raise ApplicationError(str(exc), type="AgentUnavailable", non_retryable=True) from exc
@@ -150,7 +162,7 @@ async def plan_chapter(project_id: str, chapter: int) -> dict:
         "scenes": [s.model_dump(mode="json") for s in scenes],
         "findings": [f.model_dump(mode="json") for f in findings],
     }
-    file = _plan_file(pid, members, len(cards))
+    file = _plan_file(pid, members, total)
     file.parent.mkdir(parents=True, exist_ok=True)
     part = file.with_suffix(f".{uuid.uuid4().hex[:8]}.part")
     part.write_text(json.dumps(plan))
@@ -161,13 +173,13 @@ async def plan_chapter(project_id: str, chapter: int) -> dict:
 @activity.defn
 async def save_storyboard(project_id: str, plans: list[dict]) -> int:
     pid = uuid.UUID(project_id)
-    project, digest, cards = await _source_cards(pid)
+    project, digest, cards, part = await _source_cards(pid)
     scenes = {s["id"]: Scene.model_validate(s) for p in plans for s in p["scenes"]}
     visuals = {c.number: scenes[f"card-{c.number:03}"].visual for c in cards}
     explanations = {c.number: scenes[f"card-{c.number:03}"].explanation for c in cards}
     host = Host(name=settings.host_name, role=settings.host_role) if settings.host_name else None
     board = planner.build_storyboard(
-        project.title, digest, cards, visuals, explanations, host, settings.host_spoken
+        project.title, digest, cards, visuals, explanations, host, settings.host_spoken, part
     )
     findings = [f for p in plans for f in p["findings"]]
     findings += [f.model_dump(mode="json") for f in planner.check_storyboard(board, cards)]
@@ -210,10 +222,9 @@ async def render_stills(project_id: str) -> None:
     if row is None:
         raise ApplicationError("no storyboard to draw", non_retryable=True)
     board = Storyboard.model_validate(row.content)
-    slots = asyncio.Semaphore(3)
 
     async def one(scene: Scene, stop: threading.Event) -> None:
-        async with slots:
+        async with _slot("still"):
             await asyncio.to_thread(_make_still, scene, stop)
 
     async with _alive() as stop:
@@ -240,7 +251,6 @@ async def produce_scene(project_id: str, revision: int, scene_id: str) -> float:
             "this storyboard revision is not approved", type="NotApproved", non_retryable=True
         )
     scene = next(s for s in (await _board(pid, revision)).scenes if s.id == scene_id)
-    await store.scene_progress(pid, revision, scene_id, "rendering")
     loop = asyncio.get_running_loop()
 
     def on_frame(done: int, total: int) -> None:
@@ -249,7 +259,8 @@ async def produce_scene(project_id: str, revision: int, scene_id: str) -> float:
         ).result(10)
 
     try:
-        async with _alive() as stop:
+        async with _alive() as stop, _slot("render"):
+            await store.scene_progress(pid, revision, scene_id, "rendering")
             result = await asyncio.to_thread(produce.produce_scene, scene, render.MASTER, on_frame, stop)
     except Exception as exc:
         await store.scene_progress(pid, revision, scene_id, "failed")

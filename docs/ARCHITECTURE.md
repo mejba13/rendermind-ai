@@ -18,15 +18,23 @@ Studio (Next.js :53100) → API (FastAPI :58080) → Temporal (:57233) → worke
 | `render.py`, `blender/scene.py` | Sandboxed Blender run and the trusted scene template |
 | `media.py`, `produce.py` | Encoding, assembly, technical checks, content-addressed scene cache |
 | `workflow.py`, `activities.py`, `worker.py` | Durable execution |
-| `store.py`, `db.py`, `api.py` | State, approvals, HTTP |
+| `store.py`, `db.py`, `api.py` | State, approvals, HTTP commands |
+| `studio.py` | Read-only lists for the studio screens, plus the cover choice |
+| `auth.py` | The token check that both routers share |
+| `demo.py` | Adds or removes the demo projects |
 
 ## Rules that hold the design together
 
 - **Agents never write code.** They return data that must match a strict schema. Definitions are copied from the source. The teacher's explanation is written by Claude, checked by Codex and marked for human approval.
-- **The host is code, not a downloaded model.** `blender/presenter.py` builds him. His mouth follows the phoneme times from the voice.
+- **Presenter selection.** Blender builds the illustrated host in `blender/presenter.py`. The Engr Mejba Ahmed profile has an indigo hoodie with the RenderMind emblem, dark glasses, a two-line badge and a website. Host motion uses speech timing, seeded gestures and blinks. The presenter script digest participates in scene caching. The original photo stays on the studio covers.
+- **Series.** Projects and Videos group split uploads by base title and batch creation time. The API stamps each successive part one millisecond earlier. Standalone uploads stay separate.
 - **Approvals name a hash.** `store.production_allowed` compares the newest decision with the newest storyboard hash. An edit creates a new hash, so old approvals stop counting. The render activity checks this again.
 - **Scenes are cached by content.** `produce.scene_key` covers the scene, template, voice, size and settings. A changed scene renders again. The others are reused.
 - **Signals only wake the workflow.** The database decides what is approved.
+
+## Studio
+
+`frontend/lib/pipeline.ts` turns stored project data into stages, roles and the next step. Every screen uses it, so they cannot disagree. A role is only shown as working when the stored data says so. `components/shell.tsx` holds the navigation and system health. Colours live in `app/globals.css`. A moving orange gradient always means running work. Yellow means a person must act, pink-red means a problem, cream means done and green means a system is ready.
 
 ## Agent roles
 

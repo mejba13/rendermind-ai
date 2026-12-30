@@ -21,12 +21,19 @@ RNG = random.Random(SCENE["id"])  # noqa: S311
 CX, CZ = 3.65, 0.0  # centre of the visual area
 W, H = 6.2, 5.4
 
-NAVY, VIOLET, CYAN = (0.012, 0.016, 0.045), (0.27, 0.10, 0.95), (0.02, 0.62, 0.85)
-WHITE, MUTED, SLAB, DIM = (0.88, 0.91, 1.0), (0.36, 0.42, 0.62), (0.035, 0.045, 0.12), (0.10, 0.12, 0.26)
-AMBER = (1.0, 0.48, 0.08)
+NIGHT, EMBER, CLAY = (0.0045, 0.0022, 0.0018), (0.62, 0.075, 0.012), (0.80, 0.60, 0.48)
+WHITE, MUTED, SLAB, DIM = (0.93, 0.87, 0.83), (0.44, 0.34, 0.29), (0.045, 0.026, 0.021), (0.17, 0.085, 0.06)
+AMBER = (1.0, 0.58, 0.07)
+
+MEJBA = (SCENE.get("host") or {}).get("name", "").strip().casefold() == "engr mejba ahmed"
+if MEJBA:
+    NIGHT, EMBER, CLAY = (0.016, 0.006, 0.046), (0.42, 0.07, 0.9), (0.82, 0.55, 0.99)
+    WHITE, MUTED, SLAB, DIM = (1, 0.98, 1), (0.56, 0.46, 0.75), (0.07, 0.035, 0.15), (0.22, 0.09, 0.38)
 
 HOST = SCENE.get("host")
-BOARD_SCALE, BOARD_X, BOARD_Z = 0.76, 4.42, -0.62  # where the visual sits on the smart board
+BOARD_SCALE, BOARD_X, BOARD_Z = (
+    (0.70, 4.42, -0.38) if MEJBA else (0.76, 4.42, -0.62)
+)  # where the visual sits on the smart board
 
 scene = bpy.context.scene
 text_objects = []
@@ -51,15 +58,16 @@ def material(name, color, glow=0.0, rough=0.35, alpha=1.0):
 
 
 M = {
-    "violet": material("violet", VIOLET, 0.55),
-    "cyan": material("cyan", CYAN, 0.55),
+    "ember": material("ember", EMBER, 0.55),
+    "clay": material("clay", CLAY, 0.45),
+    "accent": material("accent", (1, 0.38, 0.8) if MEJBA else (1.0, 0.27, 0.075), 0.9),
     "white": material("white", WHITE, 0.9),
     "muted": material("muted", MUTED, 0.9),
     "slab": material("slab", SLAB, 0.25, 0.45),
     "dim": material("dim", DIM, 0.3, 0.5),
     "amber": material("amber", AMBER, 0.8),
-    "ink": material("ink", (0.004, 0.006, 0.02), 0.0, 0.8),
-    "dust": material("dust", (0.10, 0.12, 0.35), 0.8),
+    "ink": material("ink", (0.012, 0.004, 0.002), 0.0, 0.8),
+    "dust": material("dust", (0.38, 0.11, 0.04), 0.8),
 }
 # Dark letters must stay dark, so they reflect none of the scene lights.
 M["ink"].node_tree.nodes["Principled BSDF"].inputs["Specular IOR Level"].default_value = 0.0
@@ -133,20 +141,23 @@ def arrow(a, b, mat="muted", r=0.028):
     return shaft, link(head, mat)
 
 
-FONT = bpy.data.fonts.load(JOB["font"])
+TYPE = 1.36  # Blender scales a font by its full line height, and Google Sans has a tall one.
+REGULAR, BOLD = (bpy.data.fonts.load(path) for path in JOB["fonts"])
 
 
 def text(
-    body, x, z, size, mat="white", align="CENTER", width=None, max_h=None, y=-0.14, visual=True, bold=0.0
+    body, x, z, size, mat="white", align="CENTER", width=None, max_h=None, y=-0.14, visual=True, bold=False
 ):
     """Text that shrinks until it fits. `width` wraps when max_h is set, else scales one line."""
     d = bpy.data.curves.new("text", "FONT")
-    d.body, d.font, d.size, d.align_x = body, FONT, size, align
+    d.body, d.font, d.size, d.align_x = body, BOLD if bold else REGULAR, size * TYPE, align
     d.align_y = "TOP" if max_h else "CENTER"
     if max_h:
         d.text_boxes[0].width = width
-        d.space_line = 1.12
+        d.space_line = 0.76
         # A text box starts at its left edge, so no shift is needed for LEFT alignment.
+    else:
+        d.space_line = 0.74
     o = bpy.data.objects.new("text", d)
     o.location, o.rotation_euler = (x, y, z), (math.pi / 2, 0, 0)
     link(o, mat, visual)
@@ -158,23 +169,18 @@ def text(
         if not (too_wide or too_tall):
             break
         d.size *= 0.95
-    # Not `d.offset`: Inter draws the bar of the A in reverse, so an offset thins it instead.
-    for dx, dy in ((-1, -1), (-1, 1), (1, -1), (1, 1)) if bold else ():
-        copy = bpy.data.objects.new("bold", d)
-        copy.parent, copy.location = o, (dx * bold, dy * bold, 0)
-        scene.collection.objects.link(copy)
     return o
 
 
 def label(body, x, z, size, width, mat="white", y=-0.14, on=None):
     """A box label. Wraps onto two lines when that keeps the letters bigger. `on` is the box colour."""
-    mat = "ink" if on in ("cyan", "amber") else mat
+    mat = "ink" if on in ("clay", "amber") else mat
     middle = len(body) / 2
     spaces = [i for i, ch in enumerate(body) if ch == " "]
     if len(body) * size * 0.5 > width and spaces:
         cut = min(spaces, key=lambda i: abs(i - middle))
         body, size = f"{body[:cut]}\n{body[cut + 1 :]}", size * 0.88
-    return text(body, x, z, size, mat, width=width, y=y, bold=0.006 if mat == "ink" else 0.0)
+    return text(body, x, z, size, mat, width=width, y=y, bold=True)
 
 
 def pulse(path, start, period, mat="amber", r=0.075):
@@ -215,7 +221,7 @@ def network(v):
             mat = (
                 "amber"
                 if lit
-                else ("dim" if hi in ("input", "hidden", "output") else ("violet" if i % 2 else "cyan"))
+                else ("dim" if hi in ("input", "hidden", "output") else ("ember" if i % 2 else "clay"))
             )
             pop(sphere(p[0], p[2], 0.27, mat), T0 + 0.35 * i + 0.05 * j)
         if role != "hidden" or i == (n - 1) // 2 or n == 3:
@@ -243,7 +249,7 @@ def table(v):
         for c, cell in enumerate(row):
             x, z = CX - W / 2 + cw * (c + 0.5), top - r * rh
             at = T0 + 0.18 * r + 0.08 * c
-            pop(box(x, z, cw - 0.1, rh - 0.1, "violet" if r == 0 else "slab"), at)
+            pop(box(x, z, cw - 0.1, rh - 0.1, "ember" if r == 0 else "slab"), at)
             pop(label(cell, x, z, 0.35, cw - 0.3), at + 0.1)
 
 
@@ -256,7 +262,7 @@ def clusters(v):
         3: [(-1.7, 1.25), (1.7, 1.25), (0, -1.35)],
         4: [(-1.6, 1.4), (1.6, 1.4), (-1.6, -1.2), (1.6, -1.2)],
     }[n]
-    mats = ["cyan", "violet", "amber", "white"]
+    mats = ["ember", "clay", "amber", "muted"]
     for g, (dx, dz) in enumerate(spots):
         for i in range(max(9, 30 // n)):
             a, r = RNG.uniform(0, math.tau), 0.72 * math.sqrt(RNG.random())
@@ -315,7 +321,7 @@ def flow(v):
                 pop(part, T0 + 0.45 * n + 0.3)
     for i, (x, _, z) in enumerate(pts):
         at = T0 + 0.45 * i
-        pop(box(x, z, bw, bh, "violet" if i % 2 == 0 else "slab", d=0.26), at)
+        pop(box(x, z, bw, bh, "ember" if i % 2 == 0 else "slab", d=0.26), at)
         pop(label(steps[i], x, z, 0.38, bw - 0.25, y=-0.18), at + 0.1)
     pulse(track, T0 + 0.45 * n + 0.6, 3.2)
 
@@ -326,7 +332,7 @@ def bars(v):
     rod((CX - W / 2, 0, base), (CX + W / 2, 0, base), 0.02, "muted")
     for i, it in enumerate(items):
         x, h = CX - W / 2 + gap * (i + 0.5), max(0.25, it["value"] * 3.9)
-        o = box(x, base + h / 2, gap * 0.56, h, "cyan" if i % 2 else "violet", d=0.45)
+        o = box(x, base + h / 2, gap * 0.56, h, "clay" if i % 2 else "ember", d=0.45)
         o.scale.z = 0.001
         o.location.z = base
         o.keyframe_insert("scale", frame=f(T0 + 0.25 * i))
@@ -354,7 +360,7 @@ def tokens(v):
             q.keyframe_insert("scale", frame=f(reveal))
             q.scale = (0.0001,) * 3
             q.keyframe_insert("scale", frame=f(reveal + 0.2))
-            pop(text(word, xs[i], z, 0.36, "ink", width=gap - 0.24, y=-0.2, bold=0.006), reveal + 0.2)
+            pop(text(word, xs[i], z, 0.36, "ink", width=gap - 0.24, y=-0.2, bold=True), reveal + 0.2)
         else:
             pop(text(word, xs[i], z, 0.36, width=gap - 0.24, y=-0.2), at + 0.1)
     for k, item in enumerate(v["links"]):
@@ -368,7 +374,7 @@ def tokens(v):
         ]
         for s in range(20):
             pop(
-                rod(arc[s], arc[s + 1], 0.026, "cyan" if k % 2 else "violet"),
+                rod(arc[s], arc[s + 1], 0.026, "clay" if k % 2 else "ember"),
                 T0 + 0.28 * n + 0.3 * k + 0.02 * s,
                 0.15,
             )
@@ -382,7 +388,7 @@ def denoise(v):
         ring = 0.5 + 0.34 * (i % 5)
         end = (CX + ring * math.cos(a), 0, CZ + 0.25 + ring * math.sin(a))
         start = (CX + RNG.uniform(-2.9, 2.9), RNG.uniform(-0.4, 0.4), CZ + 0.25 + RNG.uniform(-2.1, 2.1))
-        o = sphere(start[0], start[2], 0.075, "cyan" if i % 5 > 2 else "violet", start[1])
+        o = sphere(start[0], start[2], 0.075, "clay" if i % 5 > 2 else "ember", start[1])
         pop(o, T0 + 0.003 * i, 0.3)
         move(o, [(T0 + 1.2, start), (max(T0 + 3.2, total * 0.6), end)])
     pop(text(f"{v['start']}   →   {v['end']}", CX, CZ - 2.65, 0.32, width=W), T0 + 0.8)
@@ -399,7 +405,7 @@ def filter_grid(v):
                 CZ + 0.3 + (3 - r) * cell,
                 cell - 0.05,
                 cell - 0.05,
-                "cyan" if (r, c) in art else "slab",
+                "clay" if (r, c) in art else "slab",
                 d=0.12,
                 r=0.04,
             )
@@ -425,7 +431,7 @@ def filter_grid(v):
         hits = sum((r + a, c + b) in art for a in (-1, 0, 1) for b in (-1, 0, 1))
         x, z = out + (i % 3 - 1) * 0.62, CZ + 0.3 + (1 - i // 3) * 0.62
         pop(
-            box(x, z, 0.56, 0.56, "dim" if hits < 3 else "violet" if hits < 5 else "amber", d=0.2),
+            box(x, z, 0.56, 0.56, "dim" if hits < 3 else "ember" if hits < 5 else "amber", d=0.2),
             t + (i + 0.5) * pace,
             0.3,
         )
@@ -435,8 +441,8 @@ def filter_grid(v):
 
 def versus(v):
     for side, name, points, mat in (
-        (-1, v["left"], v["left_points"], "violet"),
-        (1, v["right"], v["right_points"], "cyan"),
+        (-1, v["left"], v["left_points"], "ember"),
+        (1, v["right"], v["right_points"], "clay"),
     ):
         x = CX + side * W * 0.255
         delay = 0.0 if side < 0 else 0.6
@@ -458,12 +464,22 @@ def nested(v):
         bottom = CZ - H * 0.47 + 0.16 * i
         z = bottom + h / 2
         y = -0.22 * i
-        pop(
-            box(CX, z, w, h, ("slab", "dim", "violet", "cyan")[i if n > 2 else i * 2], y, 0.2, 0.09),
-            T0 + 0.55 * i,
-        )
+        name = ("slab", "dim", "ember", "clay")[i if n > 2 else i * 2]
+        pop(box(CX, z, w, h, name, y, 0.2, 0.09), T0 + 0.55 * i)
         inner = H * (0.22 + 0.72 * (1 - (i + 1) / n)) + 0.16 if i < n - 1 else 0
-        pop(text(label, CX, bottom + (h + inner) / 2, 0.34, width=w - 0.4, y=y - 0.14), T0 + 0.55 * i + 0.2)
+        pop(
+            text(
+                label,
+                CX,
+                bottom + (h + inner) / 2,
+                0.34,
+                width=w - 0.4,
+                y=y - 0.14,
+                mat="ink" if name == "clay" else "white",
+                bold=True,
+            ),
+            T0 + 0.55 * i + 0.2,
+        )
 
 
 def hub(v):
@@ -476,7 +492,7 @@ def hub(v):
         pop(box(x, z, 1.8, 0.85, "slab" if i % 2 else "dim", d=0.24), at + 0.1)
         pop(label(s, x, z, 0.35, 1.66, y=-0.18), at + 0.2)
         pulse([(CX, 0.1, CZ), (x, 0.1, z)], T0 + 0.6 + 0.3 * n + 0.4 * i, 2.0 + 0.1 * i)
-    pop(box(CX, CZ, 1.95, 0.9, "violet", -0.05, 0.34), T0)
+    pop(box(CX, CZ, 1.95, 0.9, "ember", -0.05, 0.34), T0)
     pop(label(v["centre"], CX, CZ, 0.39, 1.8, y=-0.28), T0 + 0.1)
 
 
@@ -490,9 +506,9 @@ def tagged(v):
         pop(label(item, CX - 1.5, z, 0.37, 2.75), at + 0.1)
         rod((CX, 0, z), (CX + 0.75, 0, z), 0.02, "muted")
         late = T0 + 0.3 * n + 0.5 * i
-        pop(box(CX + 1.85, z, 2.2, gap * 0.6, "cyan" if tag else "dim"), late)
+        pop(box(CX + 1.85, z, 2.2, gap * 0.6, "clay" if tag else "dim"), late)
         pop(
-            label(tag or "no answer", CX + 1.85, z, 0.36 if tag else 0.3, 2.0, on="cyan" if tag else "dim"),
+            label(tag or "no answer", CX + 1.85, z, 0.36 if tag else 0.3, 2.0, on="clay" if tag else "dim"),
             late + 0.1,
         )
 
@@ -501,7 +517,7 @@ def backdrop():
     world = bpy.data.worlds.new("world")
     scene.world = world
     world.use_nodes = True
-    world.node_tree.nodes["Background"].inputs[0].default_value = (*NAVY, 1)
+    world.node_tree.nodes["Background"].inputs[0].default_value = (*NIGHT, 1)
     world.node_tree.nodes["Background"].inputs[1].default_value = 0.55
     total = FRAMES / FPS
     for _ in range(46):
@@ -517,9 +533,9 @@ def backdrop():
         o = link(bpy.context.object, "dust", False)
         move(o, [(0, (x, y, z)), (total, (x + RNG.uniform(-0.5, 0.5), y, z + RNG.uniform(0.2, 0.7)))])
     for loc, energy, size, color in (
-        ((-5, -9, 7), 700, 6, (0.85, 0.88, 1)),
-        ((9, -5, 3), 420, 4, (0.55, 0.45, 1)),
-        ((2, 5, -6), 300, 5, (0.2, 0.7, 1)),
+        ((-5, -9, 7), 700, 6, (1, 0.94, 0.89)),
+        ((9, -5, 3), 420, 4, (1, 0.60, 0.38)),
+        ((2, 5, -6), 300, 5, (1, 0.36, 0.14)),
     ):
         d = bpy.data.lights.new("area", "AREA")
         d.energy, d.size, d.color = energy, size, color
@@ -541,24 +557,27 @@ def classroom():
     for o in visual_objects:
         if o.parent is None:
             o.parent = holder
-    material("board", (0.010, 0.014, 0.040), 0.35, 0.55)
+    material("board", (0.015, 0.009, 0.038) if MEJBA else (0.014, 0.0075, 0.006), 0.35, 0.8)
     M["board"] = bpy.data.materials["board"]
-    M["edge"] = material("edge", (0.16, 0.20, 0.55), 0.9)
+    M["board"].node_tree.nodes["Principled BSDF"].inputs["Specular IOR Level"].default_value = 0.08
+    M["edge"] = material("edge", EMBER if MEJBA else (0.55, 0.13, 0.04), 0.9)
     box(2.33, 0, 10.0, 7.72, "edge", y=0.72, d=0.10, r=0.16)
     box(2.33, 0, 9.92, 7.64, "board", y=0.66, d=0.12, r=0.15)
     del visual_objects[-2:]
 
-    root = presenter.build(SCENE["id"], FRAMES, FPS, JOB["mouth"])
+    root = presenter.build(SCENE["id"], FRAMES, FPS, JOB["mouth"], mejba=MEJBA)
     root.location, root.scale = (-4.92, -0.7, 1.30), (0.96,) * 3
+    if MEJBA:
+        root.location, root.scale = (-4.94, -0.55, 1.55), (1.01,) * 3
     # Moving soft shadows cost most of the render time, so only the key light on the host casts them.
     for o in scene.objects:
         if o.type == "LIGHT":
             o.data.use_shadow = False
     for loc, energy, size, color in (
-        ((-7.2, -5.6, 3.8), 470, 2.6, (1, 0.93, 0.85)),
-        ((-2.4, -5.4, 1.6), 150, 3.0, (0.90, 0.85, 1)),
-        ((-7.2, 2.6, 3.4), 260, 1.6, (0.25, 0.70, 1)),
-        ((-3.4, 2.2, 4.4), 220, 1.6, (0.55, 0.40, 1)),
+        ((-7.2, -5.6, 3.8), 470, 3.6, (1, 0.93, 0.85)),
+        ((-2.4, -5.4, 1.6), 150, 3.0, (1, 0.90, 0.84)),
+        ((-7.2, 2.6, 3.4), 260, 1.6, (0.56, 0.22, 1) if MEJBA else (1, 0.48, 0.22)),
+        ((-3.4, 2.2, 4.4), 220, 1.6, (1, 0.22, 0.68) if MEJBA else (1, 0.66, 0.44)),
     ):
         d = bpy.data.lights.new("host-light", "AREA")
         d.energy, d.size, d.color = energy, size, color
@@ -568,20 +587,30 @@ def classroom():
         o.rotation_euler = (Vector((-5.25, -0.7, 0.8)) - Vector(loc)).to_track_quat("-Z", "Y").to_euler()
         scene.collection.objects.link(o)
 
+    if MEJBA:
+        box(-4.12, -2.33, 3.55, 0.94, "board", y=-2.6, d=0.06, r=0.10)
+        box(-5.81, -2.33, 0.065, 0.75, "ember", y=-2.66, d=0.05, r=0.02)
+        del visual_objects[-2:]
+        text(HOST["name"], -5.64, -2.16, 0.405, "white", "LEFT", 3.27, y=-2.7, visual=False, bold=True)
+        text(
+            "AI Engineer & Software Engineer", -5.64, -2.53, 0.31, "clay", "LEFT", 3.27, y=-2.7, visual=False
+        )
+        text("https://www.mejba.me/", 6.78, -3.45, 0.23, "accent", "RIGHT", visual=False)
+        return
+
     box(-4.30, -2.86, 3.3, 0.92, "slab", y=-2.6, d=0.06, r=0.10)
-    box(-5.91, -2.86, 0.07, 0.92, "violet", y=-2.66, d=0.05, r=0.02)
+    box(-5.91, -2.86, 0.07, 0.92, "ember", y=-2.66, d=0.05, r=0.02)
     del visual_objects[-2:]
-    text(HOST["name"], -5.70, -2.69, 0.31, "white", "LEFT", 2.9, y=-2.7, visual=False, bold=0.006)
-    text(HOST["role"], -5.70, -3.06, 0.23, "cyan", "LEFT", 2.9, y=-2.7, visual=False)
+    text(HOST["name"], -5.70, -2.69, 0.31, "white", "LEFT", 2.9, y=-2.7, visual=False, bold=True)
+    text(HOST["role"], -5.70, -3.06, 0.23, "accent", "LEFT", 2.9, y=-2.7, visual=False)
 
 
 def copy_block():
     if HOST:
-        left, top, width, body_width, sizes = -2.22, 3.32, 9.1, 3.95, (0.21, 0.62, 0.37)
+        left, top, width, body_width, sizes = -2.22, 3.32, 9.1, 3.95, (0.25, 0.64, 0.41)
     else:
-        left, top, width, body_width, sizes = -6.75, 2.75, 6.75, 6.65, (0.25, 0.76, 0.46)
-    kicker = text(SCENE["kicker"].upper(), left, top, sizes[0], "cyan", "LEFT", width, visual=False)
-    kicker.data.space_character = 1.15
+        left, top, width, body_width, sizes = -6.75, 2.75, 6.75, 6.65, (0.29, 0.80, 0.46)
+    kicker = text(SCENE["kicker"], left, top, sizes[0], "accent", "LEFT", width, visual=False, bold=True)
     title_top = top - (0.30 if HOST else 0.43)
     title = text(
         SCENE["title"],
@@ -593,11 +622,11 @@ def copy_block():
         width,
         0.95 if HOST else 1.95,
         visual=False,
-        bold=0.008,
+        bold=True,
     )
     bpy.context.view_layer.update()
     bottom = title_top - title.dimensions.y - (0.26 if HOST else 0.38)
-    rule = box(left + 0.55, bottom, 1.1, 0.06, "violet", d=0.05, r=0.02)
+    rule = box(left + 0.55, bottom, 1.1, 0.06, "ember", d=0.05, r=0.02)
     visual_objects.remove(rule)
     body = text(
         SCENE["body"],
@@ -641,10 +670,11 @@ def layout_report(cam):
         {
             "text": o.data.body,
             "box": bounds(o),
-            "size": o.data.size * o.matrix_world.to_scale().x,
+            "size": o.data.size / TYPE * o.matrix_world.to_scale().x,
             "visual": o in visual_objects,
         }
         for o in text_objects
+        if o.matrix_world.to_scale().x > 0.01  # A question mark that gave way to its answer is gone.
     ]
     solid = [bounds(o) for o in visual_objects]
     area = [

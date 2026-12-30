@@ -16,6 +16,7 @@ FPS = 30
 MASTER, PREVIEW = (3840, 2160), (1920, 1080)
 TEMPLATE = Path(__file__).parent / "blender" / "scene.py"
 PRESENTER = TEMPLATE.with_name("presenter.py")
+FONTS = [TEMPLATE.parent / "fonts" / f"GoogleSans-{w}.ttf" for w in ("Regular", "Bold")]
 
 
 class RenderError(RuntimeError):
@@ -53,8 +54,6 @@ def render(
     job.mkdir(parents=True, exist_ok=True)
     if shutil.disk_usage(job).free < settings.min_free_gb * 1e9:
         raise RenderError(f"less than {settings.min_free_gb} GB of disk is free")
-    font = settings.blender_path.parents[1] / "Resources"
-    font = next(font.glob("*/datafiles/fonts/Inter.woff2"))
     spec = {
         "scene": scene.model_dump(mode="json"),
         "frames": frames,
@@ -62,7 +61,7 @@ def render(
         "width": size[0],
         "height": size[1],
         "samples": settings.render_samples,
-        "font": str(font),
+        "fonts": [str(f) for f in FONTS],
         "out": str(job.resolve()),
         "stills": stills,
         "mouth": mouth or [],

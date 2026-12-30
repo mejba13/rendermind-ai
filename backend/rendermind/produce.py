@@ -43,6 +43,7 @@ def scene_key(scene: Scene, size: tuple[int, int]) -> str:
             voice.LEAD_S,
             voice.TAIL_S,
             sha256(render.TEMPLATE),
+            [sha256(f) for f in render.FONTS],
             sha256(render.PRESENTER) if scene.host else None,
         ],
         sort_keys=True,

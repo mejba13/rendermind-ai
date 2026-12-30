@@ -16,6 +16,26 @@ scripts/dev.sh                       # API, worker and studio
 
 Open http://127.0.0.1:53100 and sign in with `RENDERMIND_API_TOKEN` from `.env`.
 
+To fill the studio with two finished sample videos, if they are in `data/exports/`:
+
+```bash
+cd backend
+uv run python -m rendermind.demo            # add
+uv run python -m rendermind.demo --remove   # take out, the files stay
+```
+
+## Screens
+
+| Screen | Use it to |
+| --- | --- |
+| Dashboard | See what runs, what waits for you and whether every system is ready |
+| Projects, New production | Find a project or start one in four steps |
+| Sources | Read every term with its line in your file |
+| Harness | Watch each agent and worker, its runs, outputs and problems |
+| Videos, Thumbnails | Watch and download videos, choose a cover |
+| Approvals | Approve or send back, compare versions, read past decisions |
+| Settings | See the provider policy, voice, render and storage values |
+
 ## How a video is made
 
 1. **Ingest.** Upload a `.md` or `.txt` list of terms. Every definition keeps its line number and file hash.

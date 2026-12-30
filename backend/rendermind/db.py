@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, UniqueConstraint, func
+from sqlalchemy import CheckConstraint, ForeignKey, Index, UniqueConstraint, false, func
 from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -40,6 +40,8 @@ class Project(Base):
     audience: Mapped[str]
     stage: Mapped[str] = mapped_column(default="created")
     error: Mapped[str | None]
+    demo: Mapped[bool] = mapped_column(default=False, server_default=false())
+    cover_scene: Mapped[str | None]
     created_at: Mapped[datetime] = _now()
 
 

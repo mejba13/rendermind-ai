@@ -17,7 +17,7 @@ async def main() -> None:
         task_queue=settings.task_queue,
         workflows=[ProductionWorkflow],
         activities=activities.ALL,
-        max_concurrent_activities=6,
+        max_concurrent_activities=40,  # waiting work holds a place; activities.LIMITS caps the real work
     )
     logging.info("worker ready on %s", settings.task_queue)
     await worker.run()

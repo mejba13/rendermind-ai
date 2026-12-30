@@ -1,4 +1,4 @@
-export type Severity = "blocking" | "warning" | "info";
+type Severity = "blocking" | "warning" | "info";
 export type Gate = "screenplay" | "storyboard" | "final";
 
 export interface Finding {
@@ -17,18 +17,60 @@ export interface Scene {
   body: string;
   narration: string;
   explanation?: string;
+  host?: { name: string; role: string } | null;
   visual: { type: string } & Record<string, unknown>;
   evidence: { line: number; quote: string; origin: "source" | "supplementary" }[];
 }
 
-export interface ProjectSummary {
+interface ProjectSummary {
   id: string;
   title: string;
   audience: string;
   stage: string;
   error: string | null;
   created_at: string;
+  demo: boolean;
+  cover: string | null;
 }
+
+/** A project in a list. `scenes`, `rendered` and `pending` describe the newest storyboard. */
+export interface ProjectRow extends ProjectSummary {
+  updated_at: string;
+  revision: number | null;
+  digest: string | null;
+  scenes: number;
+  rendered: number;
+  failed_scenes: number;
+  has_video: boolean;
+  pending: Gate[];
+  source: string | null;
+}
+
+export type VideoStatus = "in_progress" | "needs_review" | "approved" | "failed" | "stopped";
+
+export interface VideoRow extends ProjectRow {
+  status: VideoStatus;
+  file: {
+    digest: string;
+    revision: number;
+    made_at: string;
+    seconds: number | null;
+    width: number | null;
+    height: number | null;
+    bytes: number | null;
+    blocking: number;
+    outdated: boolean;
+    preview: boolean;
+  } | null;
+}
+
+export interface Overview {
+  counts: Record<"projects" | "active" | "queued" | "videos" | "stopped" | "pending", number>;
+  queue: { project_id: string; title: string; total: number; done: number; failed: number; waiting: number; active: { scene_id: string; done: number; total: number }[] }[];
+  events: { id: number; kind: string; message: string; at: string; project_id: string; title: string }[];
+}
+
+export type Health = Record<"blender" | "voice_model" | "ffmpeg" | "database" | "temporal" | "worker", boolean> & { free_gb: number };
 
 export interface SceneRender {
   scene_id: string;
@@ -71,7 +113,20 @@ export interface Project extends ProjectSummary {
   events: { id: number; kind: string; message: string; at: string }[];
 }
 
-export class ApiError extends Error {
+export interface StudioSettings {
+  providers: { id: string; allowed: boolean }[];
+  voice: { name: string; speed: number };
+  host: { name: string; role: string };
+  render: { width: number; height: number; fps: number; samples: number; parallel: number; timeout_s: number };
+  agents: { timeout_s: number };
+  storage: { folder: string; min_free_gb: number; free_bytes: number; folders: Record<string, number> };
+  source_limit_bytes: number;
+}
+
+/** Sent when the token is missing or old, so the shell can ask for it on any screen. */
+export const SIGNED_OUT = "rendermind:signed-out";
+
+class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
@@ -93,6 +148,7 @@ function explain(detail: unknown): string | null {
 
 export async function api<T = void>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/api${path}`, { cache: "no-store", ...init });
+  if (response.status === 401 && path !== "/session") window.dispatchEvent(new Event(SIGNED_OUT));
   if (!response.ok) {
     const body: unknown = await response.json().catch(() => null);
     const detail = body && typeof body === "object" && "detail" in body ? body.detail : null;
@@ -143,5 +199,21 @@ export function duration(seconds: number): string {
   return minutes % 60 && hours < 10 ? `${hours} h ${minutes % 60} min` : `${Math.round(minutes / 60)} h`;
 }
 
-/** Edits are refused while agents or the renderer work on this version. */
-export const editable = (p: Project) => !["planning", "storyboarding", "rendering", "assembling"].includes(p.stage);
+/** Edits are refused in a demo, and while agents or the renderer work on this version. */
+export const editable = (p: Project) => !p.demo && !["planning", "storyboarding", "rendering", "assembling"].includes(p.stage);
+
+export const stillUrl = (project: { id: string }, scene: string, version: string | null) => `/api/projects/${project.id}/scenes/${scene}/still?v=${version ?? ""}`;
+
+export const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
+
+export const size = (bytes: number) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : bytes >= 1e6 ? `${Math.round(bytes / 1e6)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`);
+
+export const day = (at: string) => new Date(at).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" });
+
+export function ago(at: string): string {
+  const minutes = Math.floor((Date.now() - Date.parse(at)) / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h ago`;
+  return minutes < 14 * 24 * 60 ? `${Math.floor(minutes / 1440)} d ago` : day(at);
+}

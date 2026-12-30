@@ -1,20 +1,28 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useState } from "react";
 import { Activity } from "@/components/activity";
+import { Artifacts } from "@/components/artifacts";
 import { CancelButton } from "@/components/cancel";
 import { DecisionPanel } from "@/components/decision";
+import { DeleteButton } from "@/components/delete";
+import { Lifecycle } from "@/components/lifecycle";
 import { Pipeline } from "@/components/pipeline";
 import { RenderProgress } from "@/components/render-progress";
+import { Revisions } from "@/components/revisions";
 import { Screenplay } from "@/components/screenplay";
-import { SignIn } from "@/components/sign-in";
+import { useStudio } from "@/components/shell";
 import { Storyboard } from "@/components/storyboard";
+import { DemoBadge, Loading, Panel, StageLabel } from "@/components/ui";
 import { Video } from "@/components/video";
-import { api, ApiError, chaptersOf, message, type Project, send, STAGES } from "@/lib/api";
+import { Voice } from "@/components/voice";
+import { api, chaptersOf, message, type Project, send } from "@/lib/api";
+import { nextStep } from "@/lib/pipeline";
+import { useProject } from "@/lib/use-project";
 
-const VIEWS = ["screenplay", "storyboard", "video", "activity"] as const;
+const VIEWS = ["overview", "screenplay", "storyboard", "voice", "video", "versions", "activity"] as const;
 type View = (typeof VIEWS)[number];
 
 const RUNNING = ["planning", "storyboarding", "awaiting_plan_approval", "rendering", "assembling", "awaiting_final_approval"];
@@ -24,38 +32,7 @@ const blockingCount = (items: { severity: string }[] = []) => items.filter((f) =
 function firstView(p: Project): View {
   if (p.stage === "awaiting_plan_approval") return p.gates.screenplay.approved ? "storyboard" : "screenplay";
   if (p.stage === "awaiting_final_approval" || p.stage === "approved") return "video";
-  return p.storyboard ? "storyboard" : "activity";
-}
-
-function nextStep(p: Project): string | null {
-  const { screenplay, storyboard } = p.gates;
-  switch (p.stage) {
-    case "created":
-      return "Start production. The agents plan the pictures and write the explanations first.";
-    case "planning":
-      return "The agents are working. This page updates by itself.";
-    case "storyboarding":
-      return "The pictures are being drawn. You can start reading the screenplay now.";
-    case "awaiting_plan_approval":
-      if (screenplay.approved && storyboard.approved) return "Both parts are approved. Rendering starts in a moment.";
-      if (screenplay.approved) return "One left: look at the pictures, then approve the storyboard. Rendering starts right after.";
-      if (storyboard.approved) return "One left: read the screenplay, then approve it. Rendering starts right after.";
-      return "Read the screenplay, then look at the storyboard. The 4K render starts after you approve both.";
-    case "assembling":
-      return "The scenes are being joined, and the real file is being checked.";
-    case "awaiting_final_approval":
-      return p.gates.final.digest
-        ? "Watch the whole video, then approve it."
-        : "The storyboard changed after this video was made. Approve the new version, then cancel and continue production.";
-    case "approved":
-      return "Your video is ready to download.";
-    case "failed":
-      return "Fix the problem below, then continue. Finished work is kept.";
-    case "cancelled":
-      return "Continue when you want. Finished work is kept.";
-    default:
-      return null;
-  }
+  return "overview";
 }
 
 function useReadMarks(id: string): [string[], (ids: string[]) => void] {
@@ -76,65 +53,45 @@ function useReadMarks(id: string): [string[], (ids: string[]) => void] {
   ];
 }
 
+/** On a phone the tabs scroll sideways, so the open one must be moved into sight. */
+const showTab = (tab: HTMLAnchorElement | null) => {
+  if (tab?.parentElement) tab.parentElement.scrollLeft = tab.offsetLeft - 16;
+};
+
 export default function ProjectPage() {
   const { id } = useParams<{ id: string }>();
-  const asked = useSearchParams().get("view");
-  const [project, setProject] = useState<Project | null>(null);
-  const [signedOut, setSignedOut] = useState(false);
-  const [error, setError] = useState("");
+  const params = useSearchParams();
+  const router = useRouter();
+  const { reload: reloadStudio } = useStudio();
+  const asked = params.get("view");
+  const { project, error: loadError, reload: load } = useProject(id);
+  const [actionError, setActionError] = useState("");
   const [busy, setBusy] = useState(false);
   const [read, setRead] = useReadMarks(id);
-
-  const load = useCallback(
-    () =>
-      api<Project>(`/projects/${id}`).then(
-        (p) => {
-          setProject(p);
-          setSignedOut(false);
-          setError("");
-        },
-        (e: unknown) => (e instanceof ApiError && e.status === 401 ? setSignedOut(true) : setError(message(e))),
-      ),
-    [id],
-  );
-
-  useEffect(() => {
-    if (signedOut) return;
-    void load();
-    const events = new EventSource(`/api/projects/${id}/events`);
-    events.onmessage = () => void load();
-    return () => events.close();
-  }, [id, load, signedOut]);
+  const error = actionError || loadError;
 
   async function control(action: "start" | "pause" | "resume" | "cancel") {
     setBusy(true);
+    setActionError("");
     try {
       await api(`/projects/${id}/${action}`, send("POST"));
       await load();
     } catch (e) {
-      setError(message(e));
+      setActionError(message(e));
     } finally {
       setBusy(false);
     }
   }
 
-  if (signedOut) return <SignIn onDone={() => setSignedOut(false)} />;
   if (!project) {
+    if (!error) return <Loading label="production" className="h-[36rem]" />;
     return (
-      <main className="mx-auto max-w-[90rem] px-4 py-8 md:px-8">
-        {error ? (
-          <p role="alert" className="text-rose">
-            {error} <Link href="/" className="underline underline-offset-4">Back to all productions</Link>
-          </p>
-        ) : (
-          <div role="status" className="space-y-6">
-            <span className="sr-only">Loading production</span>
-            <div className="h-10 w-72 rounded-md bg-panel" />
-            <div className="h-12 rounded-md bg-panel" />
-            <div className="h-96 rounded-lg bg-panel" />
-          </div>
-        )}
-      </main>
+      <p role="alert" className="text-rose">
+        {error}{" "}
+        <Link href="/projects" className="underline underline-offset-4">
+          Back to all projects
+        </Link>
+      </p>
     );
   }
 
@@ -150,17 +107,18 @@ export default function ProjectPage() {
   };
 
   return (
-    <main className="mx-auto max-w-[90rem] space-y-8 px-4 py-6 md:px-8">
-      <div className="space-y-6">
+    <div className="space-y-6">
+      <div className="panel space-y-6 p-5 md:p-6">
         <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
           <div className="max-w-[70ch]">
-            <h1 className="font-display text-3xl font-semibold">{project.title}</h1>
-            <p role="status" className="mt-1">
-              <span className={project.stage.startsWith("awaiting") ? "font-semibold text-amber" : project.stage === "failed" ? "font-semibold text-rose" : "font-semibold"}>
-                {STAGES[project.stage] ?? project.stage}.
-              </span>{" "}
-              <span className="text-soft">{nextStep(project)}</span>
+            <h1 className="font-display text-3xl font-semibold">
+              {project.title} {project.demo && <DemoBadge />}
+            </h1>
+            <p role="status" className="mt-2">
+              <StageLabel stage={project.stage} />
+              <span className="text-soft">. {nextStep(project)}</span>
             </p>
+            {project.demo && <p className="mt-1 text-soft">A real sample video from development. You can watch, approve and download it, but not run it again.</p>}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {project.stage === "rendering" && project.paused !== true && (
@@ -173,7 +131,7 @@ export default function ProjectPage() {
                 Resume
               </button>
             )}
-            {RUNNING.includes(project.stage) ? (
+            {project.demo ? null : RUNNING.includes(project.stage) ? (
               <CancelButton onCancel={() => control("cancel")} />
             ) : (
               project.stage !== "approved" && (
@@ -182,10 +140,24 @@ export default function ProjectPage() {
                 </button>
               )
             )}
+            <DeleteButton
+              project={project}
+              className="button gap-2 text-soft hover:bg-raised hover:text-rose"
+              onDeleted={() => {
+                router.replace("/videos");
+                void reloadStudio();
+              }}
+            />
           </div>
         </div>
         <Pipeline project={project} />
       </div>
+
+      {params.get("start") === "failed" && project.stage === "created" && !error && (
+        <p role="alert" className="rounded-xl border border-amber/50 p-4 text-amber">
+          The project is saved, but planning did not start. Select “Start production” to try again and see the reason.
+        </p>
+      )}
 
       {(error || project.error) && (
         <p role="alert" className="rounded-md border border-rose/50 p-4 break-words text-rose">
@@ -195,14 +167,15 @@ export default function ProjectPage() {
 
       {project.stage === "rendering" && <RenderProgress project={project} />}
 
-      <nav aria-label="Views" className="flex gap-4 overflow-x-auto sm:gap-6 border-b border-line">
+      <nav aria-label="Views" className="flex gap-1 relative overflow-x-auto rounded-xl bg-panel p-1">
         {VIEWS.map((v) => (
           <Link
             key={v}
+            ref={v === view ? showTab : undefined}
             href={`?view=${v}`}
             scroll={false}
             aria-current={v === view ? "page" : undefined}
-            className="flex min-h-11 shrink-0 items-center gap-2 border-b-2 border-transparent text-soft capitalize hover:text-text aria-[current=page]:border-violet aria-[current=page]:text-text"
+            className="flex min-h-10 shrink-0 items-center gap-2 rounded-lg px-3.5 font-medium text-soft capitalize transition-colors hover:text-text aria-[current=page]:bg-text aria-[current=page]:text-ink"
           >
             {v}
             {waiting[v] && (
@@ -215,6 +188,39 @@ export default function ProjectPage() {
         ))}
       </nav>
 
+      {view === "overview" && (
+        <>
+          <Panel title="Production pipeline">
+            <div className="mt-6">
+              <Lifecycle project={project} />
+            </div>
+          </Panel>
+          <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
+            <Panel title="Outputs">
+              <Artifacts project={project} />
+            </Panel>
+            <Panel title="Latest activity" more={{ href: "?view=activity", label: "Everything" }}>
+              <ol className="space-y-3">
+                {project.events.slice(0, 5).map((e) => (
+                  <li key={e.id}>
+                    <span className="block break-words">{e.message}</span>
+                    <time dateTime={e.at} className="text-sm text-soft">
+                      {new Date(e.at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}
+                    </time>
+                  </li>
+                ))}
+              </ol>
+              <Link href={`/harness?project=${project.id}`} className="button-quiet mt-5 w-full">
+                View in the harness
+              </Link>
+            </Panel>
+          </div>
+        </>
+      )}
+
+      {view === "voice" && <Voice project={project} />}
+      {view === "versions" && <Revisions projectId={project.id} version={project.storyboard?.digest ?? null} />}
+
       {(view === "screenplay" || view === "storyboard") && !project.storyboard && (
         <p className="text-soft">{project.stage === "created" ? "Nothing here yet. Start production first." : "The agents have not finished a storyboard yet. This page updates by itself."}</p>
       )}
@@ -222,14 +228,14 @@ export default function ProjectPage() {
       {view === "screenplay" && project.storyboard && (
         <>
           <Screenplay project={project} read={read} onRead={setRead} onSaved={load} />
-          {!drawing && <DecisionPanel key="screenplay" project={project} gate="screenplay" blocking={planBlocking} progress={`${readParts} of ${parts.length} parts read`} onDone={load} />}
+          {!drawing && !project.demo && <DecisionPanel key="screenplay" project={project} gate="screenplay" blocking={planBlocking} progress={`${readParts} of ${parts.length} parts read`} onDone={load} />}
         </>
       )}
 
       {view === "storyboard" && project.storyboard && (
         <>
-          <Storyboard project={project} onSaved={load} />
-          {!drawing && <DecisionPanel key="storyboard" project={project} gate="storyboard" blocking={planBlocking} onDone={load} />}
+          <Storyboard key={params.get("scene")} project={project} start={params.get("scene")} onSaved={load} />
+          {!drawing && !project.demo && <DecisionPanel key="storyboard" project={project} gate="storyboard" blocking={planBlocking} onDone={load} />}
         </>
       )}
 
@@ -241,6 +247,6 @@ export default function ProjectPage() {
       )}
 
       {view === "activity" && <Activity project={project} />}
-    </main>
+    </div>
   );
 }

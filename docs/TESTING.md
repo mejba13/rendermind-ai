@@ -17,7 +17,8 @@ npm run typecheck && npm run lint && npm run build
 | `test_policy.py` | Paid providers are blocked, API keys never reach a child process, the sandbox works |
 | `test_core.py` | Parsing, schemas, repair loop, source fidelity, captions, cache keys |
 | `test_api.py` | Sign-in, uploads, approval gates, stale approvals |
+| `test_studio.py` | Studio lists, counts, version comparison, cover choice, limits on demo projects, no secrets in settings |
 | `test_workflow.py` | Real Temporal: gates, worker restart, agent outage, cancel |
 | `test_render.py` | Real Blender: smoke test, layout check, stop |
 
-There are no automated browser tests yet. The studio was checked by hand at 1440, 768 and 390 px.
+There are no automated browser tests in the repository. On 2026-12-30 a temporary script checked the studio in Chrome at 1440, 768 and 390 px. It also signed in, created a project, chose a cover and made decisions against a separate database.

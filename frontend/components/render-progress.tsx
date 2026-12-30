@@ -25,7 +25,7 @@ export function RenderProgress({ project }: { project: Project }) {
   const name = (id: string) => scenes.find((s) => s.id === id)?.title ?? id;
 
   return (
-    <section aria-label="Render progress" className="rounded-lg bg-panel p-5">
+    <section aria-label="Render progress" className="panel p-5 md:p-6">
       <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
         <h2 className="text-lg font-semibold">
           {done.length} of {scenes.length} scenes finished

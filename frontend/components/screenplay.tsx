@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { api, chaptersOf, editable, message, type Project, type Scene, send, termNumber } from "@/lib/api";
 
-const LIMITS = { min: 40, max: 240 };
+const LIMITS = { min: 40, max: 1000 };
 
 function Explanation({ project, scene, onSaved }: { project: Project; scene: Scene; onSaved: () => Promise<void> }) {
   const [draft, setDraft] = useState<string | null>(null);
@@ -47,7 +47,7 @@ function Explanation({ project, scene, onSaved }: { project: Project; scene: Sce
     <div className="mt-2">
       <label>
         <span className="sr-only">Explanation of {scene.title}</span>
-        <textarea autoFocus rows={4} value={draft} onChange={(e) => setDraft(e.target.value)} className="field leading-relaxed" />
+        <textarea autoFocus rows={8} value={draft} onChange={(e) => setDraft(e.target.value)} className="field leading-relaxed" />
       </label>
       <p className={`mt-1 text-sm ${fits ? "text-soft" : "text-amber"}`}>
         {length} characters. Use {LIMITS.min} to {LIMITS.max}. Saving makes a new version that needs both approvals.
@@ -89,7 +89,7 @@ export function Screenplay({ project, read, onRead, onSaved }: { project: Projec
               <li key={head.id}>
                 <a href={`#${head.id}`} onClick={() => setQuery("")} className="flex min-h-9 items-center justify-between gap-3 rounded-md px-2 text-soft hover:bg-panel hover:text-text">
                   <span className="truncate">{head.title}</span>
-                  {read.includes(head.id) && <span className="text-sm text-cyan">Read</span>}
+                  {read.includes(head.id) && <span className="text-sm text-clay">Read</span>}
                 </a>
               </li>
             ))}
@@ -122,8 +122,8 @@ export function Screenplay({ project, read, onRead, onSaved }: { project: Projec
                 ),
               )}
               {!needle && (
-                <label className="mt-2 inline-flex min-h-11 cursor-pointer items-center gap-3 rounded-md bg-panel px-4 has-checked:text-cyan">
-                  <input type="checkbox" checked={done} onChange={() => onRead(done ? read.filter((i) => i !== head.id) : [...read, head.id])} className="size-4 accent-cyan" />
+                <label className="mt-2 inline-flex min-h-11 cursor-pointer items-center gap-3 rounded-md bg-panel px-4 has-checked:text-clay">
+                  <input type="checkbox" checked={done} onChange={() => onRead(done ? read.filter((i) => i !== head.id) : [...read, head.id])} className="size-4 accent-clay" />
                   I read this part
                 </label>
               )}

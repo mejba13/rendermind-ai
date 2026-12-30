@@ -59,7 +59,7 @@ function Field({ name, label, value, onChange }: { name: string; label: string; 
   if (typeof value === "boolean") {
     return (
       <label className="flex min-h-11 cursor-pointer items-center gap-3">
-        <input type="checkbox" checked={value} onChange={(e) => onChange(e.target.checked)} className="size-4 accent-violet" />
+        <input type="checkbox" checked={value} onChange={(e) => onChange(e.target.checked)} className="size-4 accent-ember" />
         {label}
       </label>
     );

@@ -8,10 +8,10 @@ import { chaptersOf, editable, type Project, termNumber } from "@/lib/api";
 
 const STATUS: Record<string, string> = { done: "Rendered", rendering: "Rendering", failed: "Failed" };
 
-export function Storyboard({ project, onSaved }: { project: Project; onSaved: () => Promise<void> }) {
+export function Storyboard({ project, start, onSaved }: { project: Project; start?: string | null; onSaved: () => Promise<void> }) {
   const board = project.storyboard!;
   const scenes = board.content.scenes;
-  const [picked, setPicked] = useState(scenes[0].id);
+  const [picked, setPicked] = useState(start && scenes.some((s) => s.id === start) ? start : scenes[0].id);
   const viewer = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const index = Math.max(0, scenes.findIndex((s) => s.id === picked));
@@ -84,7 +84,7 @@ export function Storyboard({ project, onSaved }: { project: Project; onSaved: ()
         </div>
 
         <nav aria-label="Scenes" className="lg:relative">
-          <div ref={list} tabIndex={-1} className="max-h-96 overflow-y-auto rounded-lg bg-panel lg:absolute lg:inset-x-0 lg:top-0 lg:max-h-full">
+          <div ref={list} tabIndex={-1} className="max-h-96 relative overflow-y-auto rounded-lg bg-panel lg:absolute lg:inset-x-0 lg:top-0 lg:max-h-full">
             {chaptersOf(scenes).map((chapter) => (
               <section key={chapter[0].id}>
                 <h3 className="sticky top-0 z-10 bg-panel px-3 pt-4 pb-2 text-sm font-semibold text-soft">{chapter[0].title}</h3>
@@ -99,7 +99,7 @@ export function Storyboard({ project, onSaved }: { project: Project; onSaved: ()
                           <span className="min-w-0 text-sm">
                             <span className="line-clamp-2">{number ? `${number}. ${s.title}` : s.kind === "chapter" ? "Chapter opening" : s.title}</span>
                             {flagged.has(s.id) && <span className="block text-amber">Check</span>}
-                            {r && <span className={`block ${r.status === "failed" ? "text-rose" : r.status === "done" ? "text-soft" : "text-cyan"}`}>{STATUS[r.status] ?? r.status}</span>}
+                            {r && <span className={`block ${r.status === "failed" ? "text-rose" : r.status === "done" ? "text-soft" : "text-ember"}`}>{STATUS[r.status] ?? r.status}</span>}
                           </span>
                         </button>
                       </li>

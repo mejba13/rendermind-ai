@@ -17,13 +17,14 @@ export function Video({ project }: { project: Project }) {
   if (!made) {
     return <p className="text-soft">No video yet. Rendering starts after you approve the screenplay and the storyboard.</p>;
   }
+  const preview = made.files.includes("preview-1080p.mp4") ? "preview-1080p.mp4" : "video.mp4";
   const url = (file: string) => `/api/projects/${project.id}/files/${file}`;
   return (
     <div className="space-y-10">
       {made.revision !== project.storyboard?.revision && (
         <p className="text-amber">This video shows version {made.revision}. The storyboard has changed since then, so approve the new version to render again.</p>
       )}
-      <video controls preload="metadata" className="aspect-video w-full rounded-lg bg-ink" src={`${url("preview-1080p.mp4")}?v=${made.digest}`}>
+      <video controls preload="metadata" className="aspect-video w-full rounded-lg bg-ink" src={`${url(preview)}?v=${made.digest}`}>
         <track kind="captions" srcLang="en" label="English" src={`${url("captions.vtt")}?v=${made.digest}`} />
       </video>
       <div className="grid gap-10 md:grid-cols-2">
@@ -46,7 +47,7 @@ export function Video({ project }: { project: Project }) {
           <ul>
             {made.files.map((f) => (
               <li key={f} className="border-b border-line/60">
-                <a href={url(f)} download className="flex min-h-12 flex-wrap items-center justify-between gap-x-4 hover:text-violet">
+                <a href={url(f)} download className="flex min-h-12 flex-wrap items-center justify-between gap-x-4 hover:text-ember">
                   <span>{FILES[f] ?? f}</span>
                   <span className="text-sm text-soft">{f}</span>
                 </a>
