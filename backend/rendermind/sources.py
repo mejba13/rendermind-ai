@@ -8,6 +8,7 @@ from pathlib import Path
 from .schemas import Card, Evidence
 
 MAX_BYTES = 5_000_000
+MAX_PARTS = 100
 _CARD = re.compile(r"^(\d+)\.\s+\*\*(.+?)\*\*\s+[—–-]\s+(.+)$")
 _CHAPTER = re.compile(r"^##\s+Chapter\s+(\d+):\s*(.+)$")
 _PART = re.compile(r"^Series: part (\d+) of (\d+)$", re.M)
@@ -48,7 +49,10 @@ def split(text: str, size: int) -> list[str]:
     if added and added[0] not in intro:
         intro.append(added[0])
     groups = [cards[i : i + size] for i in range(0, len(cards), size)]
+    if len(groups) > MAX_PARTS:
+        raise SourceError(f"This makes {len(groups)} videos. The limit is {MAX_PARTS}")
     files = []
+    total = 0
     for number, group in enumerate(groups, 1):
         out = [*intro, "", f"Series: part {number} of {len(groups)}", ""]
         heading = ""
@@ -58,6 +62,10 @@ def split(text: str, size: int) -> list[str]:
                 heading = chapter
             out.append(line)
         files.append("\n".join(out).strip() + "\n")
+        # The intro and the headings repeat in every part, so a small upload could grow without a limit.
+        total += len(files[-1].encode())
+        if total > 2 * MAX_BYTES:
+            raise SourceError("The text before the first term is too long to repeat in every video")
     return files
 
 

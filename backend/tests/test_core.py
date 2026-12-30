@@ -218,3 +218,13 @@ def test_a_new_font_makes_new_pictures(cards, visual, monkeypatch, tmp_path):
     other.write_bytes(b"x")
     monkeypatch.setattr(render, "FONTS", [other])
     assert produce.scene_key(scene, render.MASTER) != before
+
+
+@pytest.mark.parametrize(
+    ("intro", "cards", "message"),
+    [("", sources.MAX_PARTS + 1, "The limit is"), ("x" * 1_000_000, 20, "too long to repeat")],
+)
+def test_a_series_cannot_grow_without_a_limit(intro, cards, message):
+    text = intro + "\n" + "\n".join(f"{n}. **T{n}** — Meaning." for n in range(1, cards + 1))
+    with pytest.raises(sources.SourceError, match=message):
+        sources.split(text, 1)

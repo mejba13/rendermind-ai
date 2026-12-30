@@ -189,8 +189,11 @@ async def create_project(
         raise HTTPException(422, str(exc)) from exc
     files, titles, names = [path], [title], [name]
     if 0 < per_video < len(cards):
-        texts = sources.split(data.decode("utf-8"), per_video)
-        files = [_store(text.encode()) for text in texts]
+        try:
+            texts = await asyncio.to_thread(sources.split, data.decode("utf-8"), per_video)
+        except sources.SourceError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        files = await asyncio.to_thread(lambda: [_store(text.encode()) for text in texts])
         titles = [f"{title}, part {n} of {len(texts)}" for n in range(1, len(texts) + 1)]
         names = [f"{Path(name).stem} (part {n}){Path(name).suffix}" for n in range(1, len(texts) + 1)]
     ids = [uuid.uuid4() for _ in files]
