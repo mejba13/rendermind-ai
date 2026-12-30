@@ -21,9 +21,10 @@ def _run(cmd: list[str]) -> subprocess.CompletedProcess[str]:
     return result
 
 
-def encode_scene(frames_dir: Path, frames: int, out: Path) -> None:
-    fade = 0.25
-    end = frames / FPS - fade
+def encode_scene(frames_dir: Path, frames: int, out: Path, *, closing: bool = False) -> None:
+    """A scene opens on its title with a clean cut. A fade from black would leave the first frame blank."""
+    fade = 0.5
+    ending = f"fade=out:st={frames / FPS - fade}:d={fade}:color=0x05060f," if closing else ""
     part = out.with_suffix(".part.mp4")
     _run(
         [
@@ -36,8 +37,7 @@ def encode_scene(frames_dir: Path, frames: int, out: Path) -> None:
             "-i",
             str(frames_dir / "f_%04d.jpg"),
             "-vf",
-            f"fade=in:0:d={fade}:color=0x05060f,fade=out:st={end}:d={fade}:color=0x05060f,"
-            "scale=in_range=full:out_range=tv:out_color_matrix=bt709,format=yuv420p",
+            f"{ending}scale=in_range=full:out_range=tv:out_color_matrix=bt709,format=yuv420p",
             "-c:v",
             "libx264",
             "-preset",
@@ -60,6 +60,23 @@ def encode_scene(frames_dir: Path, frames: int, out: Path) -> None:
         ]
     )
     part.replace(out)
+
+
+LOUDNESS = "loudnorm=I=-14:TP=-1.5:LRA=11"  # what YouTube plays at, so it does not change the sound
+
+
+def _levelling(listing: Path) -> str:
+    """Measure the whole narration first. One pass guesses, and a short video ends up too quiet."""
+    log = _run(
+        ["ffmpeg", "-hide_banner", "-nostats", "-f", "concat", "-safe", "0", "-i", str(listing)]
+        + ["-af", f"{LOUDNESS}:print_format=json", "-f", "null", "-"]
+    ).stderr
+    found = json.loads(log[log.rindex("{") : log.rindex("}") + 1])
+    if "inf" in found["input_i"]:
+        return LOUDNESS  # silence has no loudness to correct; the silence check reports it
+    names = {"I": "input_i", "TP": "input_tp", "LRA": "input_lra", "thresh": "input_thresh"}
+    measured = ":".join(f"measured_{k}={found[v]}" for k, v in names.items())
+    return f"{LOUDNESS}:{measured}:offset={found['target_offset']}:linear=true"
 
 
 def assemble(videos: list[Path], wavs: list[Path], srt: Path, out: Path) -> None:
@@ -100,7 +117,7 @@ def assemble(videos: list[Path], wavs: list[Path], srt: Path, out: Path) -> None
             "-c:v",
             "copy",
             "-af",
-            "loudnorm=I=-16:TP=-1.5:LRA=11",
+            _levelling(lists[1]),
             "-ar",
             "48000",
             "-ac",
@@ -108,7 +125,7 @@ def assemble(videos: list[Path], wavs: list[Path], srt: Path, out: Path) -> None
             "-c:a",
             "aac",
             "-b:a",
-            "192k",
+            "384k",
             "-c:s",
             "mov_text",
             "-metadata:s:s:0",
@@ -141,7 +158,7 @@ def proxy(master: Path, out: Path) -> None:
             "-c:v",
             "h264_videotoolbox",
             "-b:v",
-            "6M",
+            "12M",
             "-c:a",
             "copy",
             "-movflags",
@@ -211,7 +228,7 @@ def inspect(path: Path) -> list[Finding]:
             "-map",
             "0:a",
             "-vf",
-            "scale=640:-2,blackdetect=d=0.6:pix_th=0.02",
+            "scale=640:-2,blackdetect=d=0.2:pix_th=0.02",
             "-af",
             "silencedetect=n=-50dB:d=2.5,volumedetect",
             "-f",

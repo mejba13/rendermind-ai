@@ -3,7 +3,7 @@
 import { Play } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef } from "react";
-import { BrandedCover } from "@/components/branded-cover";
+import { BrandedCover, usePoster } from "@/components/branded-cover";
 import { Cover } from "@/components/cover";
 import { DeleteButton } from "@/components/delete";
 import { useStudio } from "@/components/shell";
@@ -13,7 +13,7 @@ import type { State } from "@/lib/pipeline";
 
 const STATUS: Record<VideoStatus, { state: State; words: string }> = {
   in_progress: { state: "working", words: "In progress" },
-  needs_review: { state: "yours", words: "Needs review" },
+  needs_review: { state: "yours", words: "Not approved" },
   approved: { state: "done", words: "Approved" },
   failed: { state: "stopped", words: "Failed" },
   stopped: { state: "stopped", words: "Cancelled" },
@@ -21,7 +21,7 @@ const STATUS: Record<VideoStatus, { state: State; words: string }> = {
 
 /** Work that waits for a person is in progress, but nothing is running, so the live beam stays off. */
 export function VideoStatusLabel({ video }: { video: VideoRow }) {
-  if (video.status === "in_progress" && video.pending.length > 0) return <StateLabel state="yours">Plan needs review</StateLabel>;
+  if (video.status === "in_progress" && video.pending.length > 0) return <StateLabel state="yours">Plan not approved</StateLabel>;
   const { state, words } = STATUS[video.status];
   return <StateLabel state={state}>{words}</StateLabel>;
 }
@@ -70,7 +70,7 @@ export function VideoActions({ video, onDeleted }: { video: VideoRow; onDeleted?
         </a>
       )}
       <Link href={review ? `/projects/${video.id}?view=${review === "final" ? "video" : review}` : `/projects/${video.id}`} className="font-medium underline-offset-4 hover:underline">
-        {review ? "Review" : "Open"}
+        Open
       </Link>
       {onDeleted && (
         <DeleteButton
@@ -108,13 +108,14 @@ export function Thumb({ video, onPlay, small }: { video: VideoRow; onPlay: (v: V
 
 export function VideoDialog({ video, onClose }: { video: VideoRow | null; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const poster = usePoster(video?.title);
   useEffect(() => {
     if (video) dialog.current?.showModal();
   }, [video]);
   if (!video?.file) return null;
   return (
     <dialog ref={dialog} onClose={onClose} onClick={(e) => e.target === dialog.current && dialog.current?.close()} aria-label={video.title} className="panel m-auto w-[min(72rem,calc(100vw-2rem))] max-w-none overflow-hidden text-text backdrop:bg-ink/85">
-      <video controls autoPlay playsInline className="aspect-video max-h-[75dvh] w-full bg-ink" src={previewUrl(video)}>
+      <video controls autoPlay playsInline poster={poster} className="aspect-video max-h-[75dvh] w-full bg-ink" src={previewUrl(video)}>
         <track kind="captions" srcLang="en" label="English" src={`/api/projects/${video.id}/files/captions.vtt`} />
       </video>
       <div className="flex flex-wrap items-center justify-between gap-4 p-4 md:px-6">
@@ -129,7 +130,7 @@ export function VideoDialog({ video, onClose }: { video: VideoRow | null; onClos
         </div>
         <div className="flex gap-2">
           <Link href={`/projects/${video.id}?view=video`} className="button-main">
-            {video.status === "needs_review" ? "Review and decide" : "Open project"}
+            Open project
           </Link>
           <button onClick={() => dialog.current?.close()} className="button-quiet">
             Close

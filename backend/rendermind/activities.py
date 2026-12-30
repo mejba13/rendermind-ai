@@ -3,6 +3,8 @@
 import asyncio
 import contextlib
 import hashlib
+import heapq
+import itertools
 import json
 import threading
 import uuid
@@ -23,13 +25,60 @@ from .schemas import Card, Host, Scene, Storyboard
 KEPT_RULES = ("fact-check", "edited")
 
 # Shared by every production, so a series of eight videos does not start eight times the work.
-LIMITS = {"plan": 3, "still": 3, "render": settings.render_workers}
+LIMITS = {"plan": 3, "still": 3}
 _slots: WeakKeyDictionary[asyncio.AbstractEventLoop, dict[str, asyncio.Semaphore]] = WeakKeyDictionary()
 
 
 def _slot(kind: str) -> asyncio.Semaphore:
     known = _slots.setdefault(asyncio.get_running_loop(), {})
     return known.setdefault(kind, asyncio.Semaphore(LIMITS[kind]))
+
+
+class RenderQueue:
+    """Gives a free render place to the oldest project, so a series finishes video by video."""
+
+    def __init__(self, places: int) -> None:
+        self._free = places
+        self._order = itertools.count()
+        self._waiting: list[tuple[tuple, int, asyncio.Future[None]]] = []
+
+    def _leave(self) -> None:
+        while self._waiting:
+            future = heapq.heappop(self._waiting)[2]
+            if not future.done():
+                future.set_result(None)
+                return
+        self._free += 1
+
+    @contextlib.asynccontextmanager
+    async def place(self, rank: tuple):  # type: ignore[no-untyped-def]
+        if self._free:
+            self._free -= 1
+        else:
+            future = asyncio.get_running_loop().create_future()
+            heapq.heappush(self._waiting, (rank, next(self._order), future))
+            try:
+                await future
+            except asyncio.CancelledError:
+                if future.done() and not future.cancelled():
+                    self._leave()
+                raise
+        try:
+            yield
+        finally:
+            self._leave()
+
+
+_render_queues: WeakKeyDictionary[asyncio.AbstractEventLoop, RenderQueue] = WeakKeyDictionary()
+
+
+async def _render_place(project_id: uuid.UUID):  # type: ignore[no-untyped-def]
+    async with Session() as db:
+        project = await db.get(Project, project_id)
+    if project is None:
+        raise ApplicationError("the project was deleted", non_retryable=True)
+    queue = _render_queues.setdefault(asyncio.get_running_loop(), RenderQueue(settings.render_workers))
+    return queue.place((project.created_at, project.title))
 
 
 async def _heartbeat() -> None:
@@ -101,6 +150,47 @@ async def _saved_plan(pid: uuid.UUID, digest: str, members: list[Card], total: i
     return None
 
 
+def _recorder(attempts: list[dict]) -> planner.Record:
+    def record(role: str, a: Attempt, outcome: str) -> None:
+        attempts.append(
+            {
+                "role": role,
+                "provider": a.provider.value,
+                "model": a.model,
+                "seconds": a.seconds,
+                "outcome": outcome,
+                "usage": a.usage,
+                "output": a.output,
+            }
+        )
+
+    return record
+
+
+async def _check_edits(pid: uuid.UUID, row: StoryboardRow, board: Storyboard) -> None:
+    """Send scenes that a person changed back to the fact checker. Until it answers, they stay marked."""
+    edited = {f["scene_id"] for f in row.findings["items"] if f["rule"] == "edited"}
+    scenes = [s for s in board.scenes if s.id in edited]
+    if not scenes:
+        return
+    attempts: list[dict] = []
+    try:
+        async with _slot("plan"):
+            found = await asyncio.to_thread(
+                planner.review_scenes, scenes, list(range(1, len(scenes) + 1)), _recorder(attempts)
+            )
+    except (AgentBusy, AgentUnavailable, AgentOutputInvalid) as exc:
+        await store.log_event(pid, "failure", f"The fact checker could not check your edits: {exc}")
+        return
+    finally:
+        await store.save_attempts(pid, attempts)
+    kept = [f for f in row.findings["items"] if f["scene_id"] not in edited or f["rule"] not in KEPT_RULES]
+    await store.replace_findings(row.id, [f.model_dump(mode="json") for f in found] + kept)
+    await store.log_event(
+        pid, "plan", f"The fact checker read {len(scenes)} edited scenes: {len(found)} findings"
+    )
+
+
 @activity.defn
 async def list_chapters(project_id: str) -> list[int]:
     pid = uuid.UUID(project_id)
@@ -127,23 +217,11 @@ async def plan_chapter(project_id: str, chapter: int) -> dict:
         )
         return saved
     attempts: list[dict] = []
-
-    def record(role: str, a: Attempt, outcome: str) -> None:
-        attempts.append(
-            {
-                "role": role,
-                "provider": a.provider.value,
-                "model": a.model,
-                "seconds": a.seconds,
-                "outcome": outcome,
-                "usage": a.usage,
-                "output": a.output,
-            }
-        )
-
     try:
         async with _alive(), _slot("plan"):
-            scenes, findings = await asyncio.to_thread(planner.plan_chapter, members, total, record)
+            scenes, findings = await asyncio.to_thread(
+                planner.plan_chapter, members, total, _recorder(attempts)
+            )
     except AgentUnavailable as exc:
         # Sign-in and quota problems need a person. Retrying would only hide them.
         raise ApplicationError(str(exc), type="AgentUnavailable", non_retryable=True) from exc
@@ -229,12 +307,16 @@ async def render_stills(project_id: str) -> None:
 
     async with _alive() as stop:
         await asyncio.gather(*(one(s, stop) for s in board.scenes))
+        if settings.auto_approve:
+            await _check_edits(pid, row, board)
     await store.log_event(pid, "stills", f"Storyboard pictures for version {row.revision} are ready")
 
 
 @activity.defn
 async def approved_revision(project_id: str) -> int | None:
-    return await store.production_allowed(uuid.UUID(project_id))
+    pid = uuid.UUID(project_id)
+    await store.auto_approve_plan(pid)
+    return await store.production_allowed(pid)
 
 
 @activity.defn
@@ -245,7 +327,7 @@ async def scene_ids(project_id: str, revision: int) -> list[str]:
 @activity.defn
 async def produce_scene(project_id: str, revision: int, scene_id: str) -> float:
     pid = uuid.UUID(project_id)
-    # Checked again here, so no path into production can skip the human gate.
+    # Checked again here, so no path into production can skip the approval.
     if await store.production_allowed(pid) != revision:
         raise ApplicationError(
             "this storyboard revision is not approved", type="NotApproved", non_retryable=True
@@ -259,7 +341,7 @@ async def produce_scene(project_id: str, revision: int, scene_id: str) -> float:
         ).result(10)
 
     try:
-        async with _alive() as stop, _slot("render"):
+        async with _alive() as stop, await _render_place(pid):
             await store.scene_progress(pid, revision, scene_id, "rendering")
             result = await asyncio.to_thread(produce.produce_scene, scene, render.MASTER, on_frame, stop)
     except Exception as exc:
@@ -306,7 +388,9 @@ async def assemble(project_id: str, revision: int) -> str:
 
 @activity.defn
 async def final_approved(project_id: str, digest: str) -> bool:
-    return await store.final_allowed(uuid.UUID(project_id), digest)
+    pid = uuid.UUID(project_id)
+    await store.auto_approve_final(pid, digest)
+    return await store.final_allowed(pid, digest)
 
 
 @activity.defn

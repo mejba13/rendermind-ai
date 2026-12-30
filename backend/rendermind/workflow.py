@@ -14,7 +14,7 @@ QUICK = {"start_to_close_timeout": timedelta(seconds=30), "retry_policy": RetryP
 SLOW = {"heartbeat_timeout": timedelta(seconds=40), "retry_policy": RetryPolicy(maximum_attempts=3)}
 
 # Includes the time spent waiting for a free slot behind other videos. The heartbeat catches a dead worker.
-WAITS = timedelta(hours=24)
+WAITS = timedelta(days=7)
 
 
 @workflow.defn
@@ -86,6 +86,8 @@ class ProductionWorkflow:
             await self._stage(pid, "storyboarding", "Rendering storyboard pictures")
             await self._draw(pid)
             await self._stage(pid, "awaiting_plan_approval", "Screenplay and storyboard need your approval")
+            if workflow.patched("automatic-approval"):
+                revision = await workflow.execute_activity(act.approved_revision, pid, **QUICK)
             while revision is None:
                 await self._wait_for_change()
                 await self._draw(pid)
@@ -93,7 +95,7 @@ class ProductionWorkflow:
 
         await self._stage(pid, "rendering", "Rendering scenes in 4K")
         ids = await workflow.execute_activity(act.scene_ids, args=[pid, revision], **QUICK)
-        slots = asyncio.Semaphore(2)
+        slots = asyncio.Semaphore(3)  # two render, one waits, so the next video cannot slip in between
 
         async def scene(sid: str) -> None:
             async with slots:

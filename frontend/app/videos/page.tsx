@@ -14,7 +14,6 @@ const FILTERS = {
   all: { label: "All videos", keep: () => true },
   progress: { label: "In progress", keep: (v: VideoRow) => v.status === "in_progress" },
   completed: { label: "Completed", keep: (v: VideoRow) => v.file !== null },
-  review: { label: "Needs review", keep: (v: VideoRow) => v.status === "needs_review" },
   approved: { label: "Approved", keep: (v: VideoRow) => v.status === "approved" },
   failed: { label: "Failed", keep: (v: VideoRow) => v.status === "failed" || v.status === "stopped" },
 };

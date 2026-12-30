@@ -26,7 +26,7 @@ from temporalio.client import Client, WorkflowExecutionStatus
 from temporalio.common import WorkflowIDConflictPolicy
 from temporalio.service import RPCError, RPCStatusCode
 
-from . import agents, cleanup, planner, sources, store, studio
+from . import agents, cleanup, lesson, planner, sources, store, studio
 from .activities import KEPT_RULES, still_path
 from .auth import Guard, signed_in
 from .config import settings
@@ -165,6 +165,54 @@ def _summary(p: Project) -> dict[str, Any]:
         "demo": p.demo,
         "cover": p.cover_scene,
     }
+
+
+class Pasted(BaseModel):
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=80, max_length=lesson.MAX_CHARS)]
+
+
+_drafts: dict[
+    uuid.UUID, dict[str, Any]
+] = {}  # not saved: a draft becomes real when a project is made from it
+_draft_tasks: set[asyncio.Task[None]] = set()
+
+
+async def _organise(draft: dict[str, Any], text: str) -> None:
+    try:
+        result = await asyncio.to_thread(
+            lesson.organise,
+            text,
+            lambda role, attempt, outcome: None,
+            lambda message: draft.update(step=message),
+        )
+        draft.update(state="ready", result=result)
+    except (lesson.LessonError, agents.AgentUnavailable, agents.AgentBusy, agents.AgentOutputInvalid) as exc:
+        draft.update(state="failed", error=str(exc))
+    except Exception:
+        draft.update(state="failed", error="The agents stopped by an unexpected problem. Try again")
+        raise
+
+
+@app.post("/api/lessons", status_code=202, dependencies=Guard)
+async def sort_pasted_text(body: Pasted) -> dict[str, Any]:
+    """Agents need a minute or more, so the studio asks for the result with the returned id."""
+    if sum(d["state"] == "working" for d in _drafts.values()) >= 2:
+        raise HTTPException(429, "Two texts are being sorted now. Wait for one to finish")
+    while len(_drafts) >= 20:
+        _drafts.pop(next(i for i, d in _drafts.items() if d["state"] != "working"))
+    draft_id = uuid.uuid4()
+    _drafts[draft_id] = {"state": "working", "step": "Starting", "result": None, "error": None}
+    task = asyncio.create_task(_organise(_drafts[draft_id], body.text))
+    _draft_tasks.add(task)
+    task.add_done_callback(_draft_tasks.discard)
+    return {"id": draft_id}
+
+
+@app.get("/api/lessons/{draft_id}", dependencies=Guard)
+async def read_draft(draft_id: uuid.UUID) -> dict[str, Any]:
+    if draft_id not in _drafts:
+        raise HTTPException(404, "The studio restarted while it sorted your text. Send it again")
+    return _drafts[draft_id]
 
 
 @app.post("/api/projects", status_code=201, dependencies=Guard)
@@ -442,6 +490,8 @@ async def decide(project_id: uuid.UUID, body: Decision, request: Request) -> Non
         _not_demo(project)
     if body.kind != "final" and project.stage in {"planning", "storyboarding"}:
         raise HTTPException(409, "The storyboard pictures are not ready yet")
+    if body.reviewer.strip().lower() == store.AUTOMATIC.lower():
+        raise HTTPException(422, "This name is kept for automatic approvals")
     async with Session.begin() as db:
         board = await store.latest_storyboard(db, project_id)
         if body.kind == "final":

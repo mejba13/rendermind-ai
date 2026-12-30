@@ -162,7 +162,7 @@ function AvatarPreview() {
   return (
     <>
       <button className="button-main gap-2" onClick={open} aria-haspopup="dialog">
-        <Play aria-hidden className="size-4 fill-current" /> Preview video avatar
+        <Play aria-hidden className="size-4 fill-current" /> Watch sample video
       </button>
       <dialog
         ref={dialog}
@@ -172,15 +172,15 @@ function AvatarPreview() {
         className="panel m-auto w-[min(72rem,calc(100vw-2rem))] max-w-none overflow-y-auto text-text backdrop:bg-black/80"
       >
         <div className="flex items-center justify-between gap-3 px-5 py-3">
-          <h2 id="avatar-heading" className="text-xl font-semibold">Video avatar preview</h2>
+          <h2 id="avatar-heading" className="text-xl font-semibold">Sample video</h2>
           <button className="button-quiet" aria-label="Close preview" onClick={() => dialog.current?.close()}>
             <X aria-hidden className="size-5" />
           </button>
         </div>
         {playing && !failed && (
           <video controls autoPlay playsInline onError={() => setFailed(true)}
-            className="aspect-video max-h-[68dvh] w-full bg-black" src="/presenter/intro.mp4?v=hoodie">
-            <track kind="captions" srcLang="en" label="English" src="/presenter/intro.vtt?v=hoodie" />
+            className="aspect-video max-h-[68dvh] w-full bg-black" src="/presenter/intro.mp4?v=type">
+            <track kind="captions" srcLang="en" label="English" src="/presenter/intro.vtt?v=type" />
           </video>
         )}
         {failed && <Problem>Could not load the sample. Close the preview and try again.</Problem>}

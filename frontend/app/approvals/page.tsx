@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { usePoster } from "@/components/branded-cover";
 import { Cover } from "@/components/cover";
 import { DecisionPanel } from "@/components/decision";
 import { Filmstrip } from "@/components/filmstrip";
@@ -90,6 +91,7 @@ export default function ApprovalCenter() {
 function Review({ project, item, onDone }: { project: Project; item: Waiting; onDone: () => Promise<void> }) {
   const final = item.kind === "final";
   const made = project.export;
+  const poster = usePoster(final && made ? project.title : undefined);
   const file = made?.files.includes("preview-1080p.mp4") ? "preview-1080p.mp4" : "video.mp4";
   return (
     <div className="min-w-0 space-y-5">
@@ -110,7 +112,7 @@ function Review({ project, item, onDone }: { project: Project; item: Waiting; on
           </Link>
         </div>
         {final && made ? (
-          <video controls preload="metadata" className="aspect-video w-full rounded-xl bg-ink" src={`/api/projects/${project.id}/files/${file}?v=${made.digest}`}>
+          <video controls preload="metadata" poster={poster} className="aspect-video w-full rounded-xl bg-ink" src={`/api/projects/${project.id}/files/${file}?v=${made.digest}`}>
             <track kind="captions" srcLang="en" label="English" src={`/api/projects/${project.id}/files/captions.vtt?v=${made.digest}`} />
           </video>
         ) : (

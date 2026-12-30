@@ -5,27 +5,15 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { useStudio } from "@/components/shell";
+import { PasteLesson } from "@/components/paste-lesson";
 import { PageHead } from "@/components/ui";
 import { api, message, send, size, type StudioSettings } from "@/lib/api";
+import { type Lesson, look } from "@/lib/lesson";
 import { useApi } from "@/lib/use-api";
 
 const STEPS = ["Source", "Details", "Output", "Start"];
 /** Ten terms make about ten minutes of video. */
 const PER_VIDEO = 10;
-const LINE = /^\d+\.\s+\*\*(.+?)\*\*\s+[—–-]\s+.+$/;
-const CHAPTER = /^##\s+Chapter\s+\d+:\s*(.+)$/;
-
-interface Lesson {
-  file: File;
-  terms: string[];
-  chapters: number;
-}
-
-/** A quick look before the upload. The server reads the file again and has the last word. */
-async function look(file: File): Promise<Lesson> {
-  const lines = (await file.text()).split(/\r?\n/);
-  return { file, terms: lines.flatMap((l) => LINE.exec(l)?.[1] ?? []), chapters: lines.filter((l) => CHAPTER.test(l)).length };
-}
 
 export default function NewProduction() {
   const router = useRouter();
@@ -34,6 +22,8 @@ export default function NewProduction() {
   const { data: agents } = useApi<Record<string, string | null>>("/agents");
   const heading = useRef<HTMLHeadingElement>(null);
   const [step, setStep] = useState(0);
+  const [paste, setPaste] = useState(true);
+  const [sorting, setSorting] = useState(false);
   const [lesson, setLesson] = useState<Lesson | null>(null);
   const [title, setTitle] = useState("");
   const [audience, setAudience] = useState("");
@@ -51,13 +41,20 @@ export default function NewProduction() {
     requestAnimationFrame(() => heading.current?.focus());
   };
 
+  function switchTo(to: boolean) {
+    if (to === paste) return;
+    setPaste(to);
+    setLesson(null);
+    setError("");
+  }
+
   async function choose(file: File | undefined) {
     if (!file) return;
     setError("");
     setLesson(null);
     if (!/\.(md|txt)$/i.test(file.name)) return setError("Only .md and .txt files work today.");
     if (file.size > limit) return setError(`This file is larger than ${size(limit)}.`);
-    const found = await look(file);
+    const found = look(file, await file.text());
     if (found.terms.length === 0) return setError("No terms found. Write each one on its own line, like the example.");
     setLesson(found);
     if (!title) setTitle(file.name.replace(/\.\w+$/, "").replaceAll(/[-_]+/g, " ").replace(/^./, (c) => c.toUpperCase()).slice(0, 80));
@@ -91,7 +88,7 @@ export default function NewProduction() {
   const problems = Object.values(agents ?? {}).filter(Boolean);
   return (
     <div className="mx-auto max-w-4xl space-y-6">
-      <PageHead title="New production">Four short steps. Nothing renders in 4K before you approve the plan.</PageHead>
+      <PageHead title="New production">{settings?.auto_approve ? "Four short steps. After that, the agents check the plan and the video is made on its own." : "Four short steps. Nothing renders in 4K before you approve the plan."}</PageHead>
       <ol aria-label="Steps" className="grid grid-cols-4 gap-2">
         {STEPS.map((name, i) => (
           <li key={name} aria-current={i === step ? "step" : undefined}>
@@ -116,31 +113,57 @@ export default function NewProduction() {
         {step === 0 && (
           <>
             <Title of={heading}>Add your lesson</Title>
-            <label
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={(e) => {
-                e.preventDefault();
-                void choose(e.dataTransfer.files[0]);
-              }}
-              className="mt-5 grid cursor-pointer place-items-center gap-2 rounded-2xl border-2 border-dashed border-line p-10 text-center hover:border-soft has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ember"
-            >
-              {lesson ? <FileText aria-hidden className="size-8 text-ember" /> : <Upload aria-hidden className="size-8 text-soft" />}
-              <span className="text-lg font-medium break-all">{lesson ? lesson.file.name : "Drop a file here, or choose one"}</span>
-              <span className="text-soft">
-                {lesson ? `${lesson.terms.length} terms${lesson.chapters ? ` in ${lesson.chapters} chapters` : ""}, ${size(lesson.file.size)}. Choose again to replace it.` : `Markdown or text, up to ${size(limit)}`}
-              </span>
-              <input type="file" accept=".md,.txt" className="sr-only" onChange={(e) => void choose(e.target.files?.[0])} />
-            </label>
-            {lesson ? (
-              <p className="mt-4 text-soft">
-                Starts with {lesson.terms.slice(0, 4).join(", ")}
-                {lesson.terms.length > 4 && ` and ${lesson.terms.length - 4} more`}.
-              </p>
+            <div role="group" aria-label="How to add it" className="mt-5 inline-flex gap-1 rounded-xl bg-ink p-1">
+              {[
+                { paste: true, name: "Paste text" },
+                { paste: false, name: "Upload a file" },
+              ].map((o) => (
+                <button key={o.name} type="button" aria-pressed={paste === o.paste} disabled={sorting} onClick={() => switchTo(o.paste)} className="min-h-11 cursor-pointer rounded-lg px-4 font-medium text-soft aria-pressed:bg-text aria-pressed:text-ink">
+                  {o.name}
+                </button>
+              ))}
+            </div>
+            {paste ? (
+              <PasteLesson
+                limit={settings?.paste_limit ?? 30_000}
+                onBusy={setSorting}
+                onLesson={(found, about) => {
+                  setLesson(found);
+                  if (about) {
+                    setTitle(about.title);
+                    setAudience(about.audience);
+                  }
+                }}
+              />
             ) : (
-              <div className="mt-5 text-soft">
-                <p>Write one term on each line. Chapter headings are optional.</p>
-                <pre className="mt-2 relative overflow-x-auto rounded-xl bg-ink p-4 font-sans text-text">{"## Chapter 1: Basics\n1. **Machine learning** — Systems that learn patterns from data."}</pre>
-              </div>
+              <>
+                <label
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    void choose(e.dataTransfer.files[0]);
+                  }}
+                  className="mt-5 grid cursor-pointer place-items-center gap-2 rounded-2xl border-2 border-dashed border-line p-10 text-center hover:border-soft has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ember"
+                >
+                  {lesson ? <FileText aria-hidden className="size-8 text-ember" /> : <Upload aria-hidden className="size-8 text-soft" />}
+                  <span className="text-lg font-medium break-all">{lesson ? lesson.file.name : "Drop a file here, or choose one"}</span>
+                  <span className="text-soft">
+                    {lesson ? `${lesson.terms.length} terms${lesson.chapters ? ` in ${lesson.chapters} chapters` : ""}, ${size(lesson.file.size)}. Choose again to replace it.` : `Markdown or text, up to ${size(limit)}`}
+                  </span>
+                  <input type="file" accept=".md,.txt" className="sr-only" onChange={(e) => void choose(e.target.files?.[0])} />
+                </label>
+                {lesson ? (
+                  <p className="mt-4 text-soft">
+                    Starts with {lesson.terms.slice(0, 4).join(", ")}
+                    {lesson.terms.length > 4 && ` and ${lesson.terms.length - 4} more`}.
+                  </p>
+                ) : (
+                  <div className="mt-5 text-soft">
+                    <p>Write one term on each line. Chapter headings are optional.</p>
+                    <pre className="mt-2 relative overflow-x-auto rounded-xl bg-ink p-4 font-sans text-text">{"## Chapter 1: Basics\n1. **Machine learning** — Systems that learn patterns from data."}</pre>
+                  </div>
+                )}
+              </>
             )}
           </>
         )}
@@ -232,7 +255,7 @@ export default function NewProduction() {
             <Title of={heading}>Check and start</Title>
             <dl className="mt-5 grid gap-x-6 gap-y-2 sm:grid-cols-[7rem_1fr]">
               {[
-                ["Lesson", `${lesson.file.name}, ${lesson.terms.length} terms`],
+                ["Lesson", `${paste ? "Your pasted text" : lesson.file.name}, ${lesson.terms.length} terms`],
                 ["Title", title],
                 ["Audience", audience],
                 ["Output", `${videos > 1 ? `${videos} videos` : "One video"} in 4K for YouTube, 16:9, with separate captions`],
@@ -273,7 +296,7 @@ export default function NewProduction() {
               Cancel
             </Link>
           )}
-          <button disabled={busy || !lesson} className="button-main">
+          <button disabled={busy || sorting || !lesson} className="button-main">
             {step < 3 ? "Continue" : busy ? "Creating…" : begin ? (videos > 1 ? `Create ${videos} videos and start planning` : "Create and start planning") : videos > 1 ? `Create ${videos} projects` : "Create project"}
           </button>
         </div>

@@ -33,7 +33,7 @@ export function Collections<T extends ProjectRow>({ rows, children }: {
             <span className="rounded-xl bg-violet-400/15 p-3 text-violet-300"><Layers aria-hidden className="size-5" /></span>
             <span className="min-w-0 flex-1">
               <span className="block text-xl font-semibold wrap-anywhere">{title}</span>
-              <span className="text-sm text-soft">{items.length} {items.length === 1 ? "video" : "videos"} · {items.filter(p => p.pending.length).length} awaiting review</span>
+              <span className="text-sm text-soft">{items.length} {items.length === 1 ? "video" : "videos"} · {items.filter(p => p.pending.length).length} not approved yet</span>
             </span>
             <ChevronDown aria-hidden className="size-5 group-open/series:rotate-180" />
           </summary>

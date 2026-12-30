@@ -6,7 +6,7 @@ export const STATE_WORDS: Record<State, string> = {
   done: "Done",
   working: "Working",
   waiting: "Not started",
-  yours: "Needs you",
+  yours: "Not approved",
   stopped: "Stopped",
   planned: "Not built",
   unknown: "Not recorded",
@@ -15,7 +15,7 @@ export const STATE_WORDS: Record<State, string> = {
 export const STEPS = [
   { name: "Plan", stages: ["created", "planning"] },
   { name: "Draw", stages: ["storyboarding"] },
-  { name: "Your review", stages: ["awaiting_plan_approval"] },
+  { name: "Approval", stages: ["awaiting_plan_approval"] },
   { name: "Render", stages: ["rendering"] },
   { name: "Check", stages: ["assembling"] },
   { name: "Final approval", stages: ["awaiting_final_approval"] },
@@ -159,8 +159,8 @@ export const ROLES: Role[] = [
     id: "gate-plan",
     name: "Plan approval",
     runner: "person",
-    job: "You read the screenplay and look at the storyboard. Nothing renders in 4K before you approve both.",
-    tool: "Your decision, tied to the exact version",
+    job: "Approves the screenplay and the storyboard. With automatic approval on, this happens when the fact checker and the layout checks find no blocking problem. If not, you decide.",
+    tool: "A decision tied to the exact version",
     needs: ["scene-planning"],
     state: (p) => onRecord(stepState(p, 2), planApproved(p)),
     output: (p) => {
@@ -232,8 +232,8 @@ export const ROLES: Role[] = [
     id: "gate-final",
     name: "Video approval",
     runner: "person",
-    job: "You watch the finished file and approve that exact file.",
-    tool: "Your decision, tied to the file hash",
+    job: "Approves the finished file. With automatic approval on, this happens when the quality checks on the real file find no blocking problem. If not, you decide.",
+    tool: "A decision tied to the file hash",
     needs: ["qa"],
     state: (p) => stepState(p, 5),
     output: (p) => (p.export ? (p.gates.final.approved ? "Approved" : "Not approved yet") : null),
@@ -276,7 +276,7 @@ export function lifecycle(p: Project): Stage[] {
     { name: "Record the voice", detail: count(recorded(p)), state: sceneState(p, "voice"), view: "voice" },
     { name: "Render the scenes", detail: count(finished(p)), state: sceneState(p, "picture"), view: "storyboard" },
     { name: "Join and check", detail: p.export ? `${p.export.report.blocking} blocking problems` : "Measures the real file", state: stepState(p, 4), view: "video" },
-    { name: "Approve the video", detail: p.gates.final.approved ? "Approved" : "You watch the exact file", state: stepState(p, 5), view: "video" },
+    { name: "Approve the video", detail: p.gates.final.approved ? "Approved" : "The exact file", state: stepState(p, 5), view: "video" },
     { name: "Download", detail: p.export ? `${p.export.files.length} files` : "Video, captions and reports", state: p.stage === "approved" ? "done" : "waiting", view: "video" },
   ];
 }
@@ -294,14 +294,14 @@ export function nextStep(p: Project): string | null {
       if (screenplay.approved && storyboard.approved) return "Both parts are approved. Rendering starts in a moment.";
       if (screenplay.approved) return "One left: look at the pictures, then approve the storyboard. Rendering starts right after.";
       if (storyboard.approved) return "One left: read the screenplay, then approve it. Rendering starts right after.";
-      return "Read the screenplay, then look at the storyboard. The 4K render starts after you approve both.";
+      return "The 4K render starts once the screenplay and the storyboard are both approved.";
     case "rendering":
       return `${finished(p)} of ${scenes(p).length} scenes are finished.`;
     case "assembling":
       return "The scenes are being joined, and the real file is being checked.";
     case "awaiting_final_approval":
       return p.gates.final.digest
-        ? "Watch the whole video, then approve it."
+        ? "The video is finished. It can be downloaded once it is approved."
         : "The storyboard changed after this video was made. Approve the new version, then cancel and continue production.";
     case "approved":
       return "Your video is ready to download.";

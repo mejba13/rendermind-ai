@@ -15,7 +15,7 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import render, sources, store
+from . import lesson, render, sources, store
 from .auth import Guard
 from .config import settings
 from .db import Approval, Claim, Event, Export, Project, SceneRender, Session, Source, StoryboardRow
@@ -518,6 +518,7 @@ async def read_settings() -> dict[str, Any]:
             "timeout_s": settings.render_timeout_s,
         },
         "agents": {"timeout_s": settings.agent_timeout_s},
+        "auto_approve": settings.auto_approve,
         "storage": {
             "folder": str(settings.data_dir),
             "min_free_gb": settings.min_free_gb,
@@ -525,4 +526,5 @@ async def read_settings() -> dict[str, Any]:
             "folders": dict(zip(names, sizes, strict=True)),
         },
         "source_limit_bytes": sources.MAX_BYTES,
+        "paste_limit": lesson.MAX_CHARS,
     }

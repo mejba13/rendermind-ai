@@ -1,11 +1,12 @@
 """Real Blender runs, kept tiny."""
 
+import subprocess
 import threading
 import time
 
 import pytest
 
-from rendermind import planner, render
+from rendermind import media, planner, render
 from rendermind.config import settings
 from rendermind.schemas import Host, Tokens
 
@@ -17,6 +18,24 @@ def test_blender_smoke(cards, visual, tmp_path):
     layout = render.render(scene, 150, (320, 180), tmp_path, stills=[140])
     assert next(tmp_path.glob("still_*.jpg")).stat().st_size > 1000
     assert render.check_layout(scene, layout) == []
+
+
+def test_layout_check_catches_small_and_overlapping_text(cards, visual):
+    scene = planner.card_scene(cards[0], visual, 2)
+
+    def problems(size, second):
+        texts = [
+            {"text": "One", "box": [0.1, 0.5, 0.3, 0.6], "size": size, "visual": False},
+            {"text": "Two", "box": second, "size": 0.3, "visual": False},
+        ]
+        return [
+            f.message
+            for f in render.check_layout(scene, {"texts": texts, "visual_area": [0.5, 0.1, 0.9, 0.9]})
+        ]
+
+    assert problems(render.MIN_TEXT, [0.1, 0.7, 0.3, 0.8]) == []
+    assert "too small" in problems(render.MIN_TEXT - 0.01, [0.1, 0.7, 0.3, 0.8])[0]
+    assert "overlap" in problems(0.3, [0.2, 0.55, 0.4, 0.7])[0]
 
 
 def test_layout_check_catches_clipped_text(cards, visual, tmp_path):
@@ -65,3 +84,23 @@ def test_animated_mejba_has_safe_branding(cards, visual, tmp_path):
         t["text"] for t in layout["texts"]
     }
     assert render.check_layout(scene, layout) == []
+
+
+def test_only_the_ending_fades_to_black(tmp_path):
+    white = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=white:s=64x36:r=30", "-frames:v", "30"]
+    subprocess.run([*white, str(tmp_path / "f_%04d.jpg")], check=True)
+
+    def ends(closing):
+        out = tmp_path / f"{closing}.mp4"
+        media.encode_scene(tmp_path, 30, out, closing=closing)
+        raw = subprocess.run(
+            ["ffmpeg", "-v", "error", "-i", str(out), "-f", "rawvideo", "-pix_fmt", "gray", "-"],
+            capture_output=True,
+            check=True,
+        ).stdout
+        return raw[0], raw[-1]
+
+    first, last = ends(False)
+    assert first > 240 and last > 240
+    first, last = ends(True)
+    assert first > 240 and last < 40

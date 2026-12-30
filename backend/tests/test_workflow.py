@@ -113,6 +113,24 @@ async def test_waits_for_people_at_both_gates(setup):
         assert await run.result() == "digest"
 
 
+async def test_nobody_is_asked_when_both_approvals_are_there(setup):
+    world, worker, start = setup
+    world.final = True
+
+    class Stages(list):
+        def append(self, item):
+            super().append(item)
+            if item[0] == "awaiting_plan_approval":
+                world.approved = 1
+
+    world.stages = Stages()
+    async with worker():
+        run = await start()
+        async with asyncio.timeout(15):
+            assert await run.result() == "digest"
+    assert sorted(world.produced) == ["a", "b", "c", "d"]
+
+
 async def test_worker_restart_keeps_finished_scenes(setup):
     world, worker, start = setup
     world.approved, world.final, world.block = 1, True, True

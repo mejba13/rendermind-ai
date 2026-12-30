@@ -30,7 +30,7 @@ const x = (column: number) => WIDTH / 2 + column * ((100 - WIDTH) / 6);
 const LANES: { name: string; ids: string[] }[] = [
   { name: "Prepare", ids: ["knowledge", "research"] },
   { name: "Plan", ids: ["screenplay", "storyboard", "fact-check", "scene-planning"] },
-  { name: "Your review", ids: ["gate-plan"] },
+  { name: "Approval", ids: ["gate-plan"] },
   { name: "Produce", ids: ["environment", "character", "voiceover", "animation", "subtitle"] },
   { name: "Finish", ids: ["qa", "gate-final", "publishing"] },
 ];
@@ -111,7 +111,7 @@ export function HarnessGraph({ project, picked, onPick }: { project: Project; pi
 export function HarnessLanes({ project }: { project: Project }) {
   return (
     <ol className="grid gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-4">
-      {LANES.filter((l) => l.name !== "Your review").map((lane) => (
+      {LANES.filter((l) => l.name !== "Approval").map((lane) => (
         <li key={lane.name}>
           <h3 className="mb-2 border-b border-line pb-2 text-sm text-soft">{lane.name}</h3>
           <ul className="space-y-2">

@@ -118,7 +118,7 @@ export default function ProjectPage() {
               <StageLabel stage={project.stage} />
               <span className="text-soft">. {nextStep(project)}</span>
             </p>
-            {project.demo && <p className="mt-1 text-soft">A real sample video from development. You can watch, approve and download it, but not run it again.</p>}
+            {project.demo && <p className="mt-1 text-soft">A real sample video from development. You can watch and download it, but not run it again.</p>}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {project.stage === "rendering" && project.paused !== true && (
@@ -181,7 +181,7 @@ export default function ProjectPage() {
             {waiting[v] && (
               <>
                 <span aria-hidden className="size-2 rounded-full bg-amber" />
-                <span className="sr-only normal-case">, needs your approval</span>
+                <span className="sr-only normal-case">, not approved yet</span>
               </>
             )}
           </Link>

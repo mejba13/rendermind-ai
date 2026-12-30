@@ -14,7 +14,7 @@ const ACTIVE = ["planning", "storyboarding", "rendering", "assembling"];
 const FILTERS = {
   all: { label: "All", keep: () => true },
   active: { label: "Running", keep: (p: ProjectRow) => ACTIVE.includes(p.stage) },
-  waiting: { label: "Needs you", keep: (p: ProjectRow) => p.pending.length > 0 },
+  waiting: { label: "Not approved", keep: (p: ProjectRow) => p.pending.length > 0 },
   finished: { label: "Approved", keep: (p: ProjectRow) => p.stage === "approved" },
   stopped: { label: "Stopped", keep: (p: ProjectRow) => p.stage === "failed" || p.stage === "cancelled" },
 };

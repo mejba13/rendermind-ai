@@ -121,3 +121,11 @@ body {
     scroll-behavior: auto !important;
   }
 }
+
+video::cue {
+  font-family: var(--font-sans);
+  font-weight: 500;
+  line-height: 1.4;
+  color: #fff;
+  background-color: rgb(10 6 20 / 0.82);
+}

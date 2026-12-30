@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     agent_timeout_s: int = 300
     min_free_gb: float = 15.0
     render_workers: int = 2
+    # Approve work with no blocking problem without asking. Off unless the owner turns it on.
+    auto_approve: bool = False
     db_password: SecretStr = SecretStr("")
     db_host: str = "127.0.0.1"
     db_port: int = 55432

@@ -6,9 +6,11 @@ from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .config import settings
 from .db import AgentAttempt, Approval, Event, Export, Project, SceneRender, Session, Source, StoryboardRow
 
 GATES = ("screenplay", "storyboard", "final")
+AUTOMATIC = "Automatic approval"  # recorded as the reviewer, so it never looks like a person decided
 
 
 async def set_stage(project_id: uuid.UUID, stage: str, message: str, error: str | None = None) -> None:
@@ -68,6 +70,15 @@ async def add_storyboard(project_id: uuid.UUID, content: dict, digest: str, find
         return revision
 
 
+async def replace_findings(storyboard_id: uuid.UUID, findings: list[dict]) -> None:
+    async with Session.begin() as db:
+        await db.execute(
+            update(StoryboardRow)
+            .where(StoryboardRow.id == storyboard_id)
+            .values(findings={"items": findings})
+        )
+
+
 async def approved(db: AsyncSession, project_id: uuid.UUID, kind: str, digest: str) -> bool:
     """The newest decision on this exact hash decides."""
     decision = await db.scalar(
@@ -77,6 +88,71 @@ async def approved(db: AsyncSession, project_id: uuid.UUID, kind: str, digest: s
         .limit(1)
     )
     return decision == "approved"
+
+
+async def _auto_approve(
+    db: AsyncSession, project_id: uuid.UUID, kind: str, digest: str, findings: list[dict]
+) -> None:
+    """Approve one exact hash. Blocking problems, edits no agent has checked and any earlier decision always win."""
+    unchecked = any(f["severity"] == "blocking" or f["rule"] == "edited" for f in findings)
+    if not settings.auto_approve or unchecked:
+        return
+    decided = select(Approval.id).where(
+        Approval.project_id == project_id, Approval.kind == kind, Approval.digest == digest
+    )
+    if await db.scalar(decided.limit(1)):
+        return
+    note = f"The checks found no blocking problem. {len(findings)} warnings stay on record."
+    db.add(
+        Approval(
+            project_id=project_id,
+            kind=kind,
+            digest=digest,
+            decision="approved",
+            reviewer=AUTOMATIC,
+            note=note,
+        )
+    )
+    db.add(Event(project_id=project_id, kind="approval", message=f"{kind} approved automatically. {note}"))
+
+
+async def auto_approve_plan(project_id: uuid.UUID) -> None:
+    """Only once the pictures exist, because drawing them is what checks the layout."""
+    async with Session.begin() as db:
+        project = await db.get(Project, project_id, with_for_update=True)
+        board = await latest_storyboard(db, project_id)
+        if project and board and project.stage == "awaiting_plan_approval":
+            for kind in ("screenplay", "storyboard"):
+                await _auto_approve(db, project_id, kind, board.digest, board.findings["items"])
+
+
+async def auto_approve_final(project_id: uuid.UUID, digest: str) -> None:
+    async with Session.begin() as db:
+        await db.get(Project, project_id, with_for_update=True)
+        export = await latest_export(db, project_id)
+        board = await latest_storyboard(db, project_id)
+        current = (
+            export and board and export.storyboard_revision == board.revision and export.digest == digest
+        )
+        if export and current and not export.report["blocking"]:
+            await _auto_approve(db, project_id, "final", digest, export.report["findings"])
+
+
+async def approve_samples() -> None:
+    """A demo has no workflow that would ask for its approval, so the worker does it when it starts."""
+    async with Session() as db:
+        waiting = list(
+            await db.scalars(
+                select(Project.id).where(Project.demo, Project.stage == "awaiting_final_approval")
+            )
+        )
+        exports = {pid: await latest_export(db, pid) for pid in waiting}
+    for pid, export in exports.items():
+        if export is None:
+            continue
+        await auto_approve_final(pid, export.digest)
+        if await final_allowed(pid, export.digest):
+            await set_stage(pid, "approved", "Approved and ready to export")
 
 
 async def production_allowed(project_id: uuid.UUID) -> int | None:

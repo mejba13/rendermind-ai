@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 let source: HTMLImageElement | undefined;
 let logo: HTMLImageElement | undefined;
@@ -96,6 +96,25 @@ function drawTitle(ctx: CanvasRenderingContext2D, title: string, font: string) {
     break;
   }
   ctx.restore();
+}
+
+/** The thumbnail as a player poster, so a video never shows a blank picture before it plays. */
+export function usePoster(title: string | undefined) {
+  const [poster, setPoster] = useState<{ title: string; url: string }>();
+  useEffect(() => {
+    if (!title) return;
+    let current = true;
+    const canvas = document.createElement("canvas");
+    canvas.width = 1280;
+    canvas.height = 720;
+    draw(canvas, title)
+      .then(() => current && setPoster({ title, url: canvas.toDataURL("image/jpeg", 0.9) }))
+      .catch(() => undefined); // Without a poster the player shows the first frame.
+    return () => {
+      current = false;
+    };
+  }, [title]);
+  return poster && poster.title === title ? poster.url : undefined;
 }
 
 export function BrandedCover({ title, onExport, onError }: {

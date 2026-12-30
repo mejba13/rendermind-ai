@@ -70,6 +70,10 @@ export default function Settings() {
               ]}
             />
           </Panel>
+          <Panel title="Approvals">
+            <Facts rows={[["Automatic approval", data.auto_approve ? "On" : "Off", "RENDERMIND_AUTO_APPROVE"]]} />
+            <p className="mt-4 text-sm text-soft">When it is on, a plan or video with no blocking problem continues without you. Blocking problems still stop it. Nothing is published.</p>
+          </Panel>
           <Panel title="Storage">
             <Facts
               rows={[

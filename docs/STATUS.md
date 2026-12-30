@@ -4,9 +4,9 @@ Last updated 2026-12-30. "Done" means it was built and tested here.
 
 | ID | State | Notes |
 | --- | --- | --- |
-| FR-01 | Partial | `.md` and `.txt` definition lists only. No PDF, Word, transcript or media. A long lesson can be cut into a series of 10 terms for each video. No exact duration setting |
+| FR-01 | Partial | Pasted text of up to 30,000 characters, and `.md` or `.txt` definition lists. The lesson editor (Claude) sorts pasted text and must quote it for every term. Codex checks the definitions. These calls are not stored in the attempt history. No PDF, Word or media. A long lesson can be cut into a series of 10 terms for each video. No exact duration setting |
 | FR-02 | Partial | Every definition links to a source line. No free-form fact extraction |
-| FR-03 | Partial | Pictures and explanations can be edited in the studio, and each edit needs new approvals. Definitions come from the source and cannot be edited there. Edits are flagged, not fact-checked again |
+| FR-03 | Partial | Pictures and explanations can be edited in the studio, and each edit needs new approvals. Definitions come from the source and cannot be edited there. Edits are fact-checked again only when automatic approval is on |
 | FR-04 | Done | Two CLI agents, strict schemas, limits, a record of every attempt, failed calls included. Sign-in is checked before planning. Busy providers are tried three times. Finished chapters are kept after a stop |
 | FR-05 | Partial | Versions, scene cache and gates work. The Versions view compares each version with the one before it. An old version cannot be restored |
 | FR-06 | Done | 12 visual templates |
@@ -20,7 +20,7 @@ Last updated 2026-12-30. "Done" means it was built and tested here.
 | FR-14 | Not built | P1, vertical Shorts |
 | FR-15 | Partial | P1. Any scene picture can be chosen as the cover and downloaded. Branded 1920×1080 JPEG covers include the title and part number. No agent variants or metadata |
 | FR-16 | Partial | Content, layout and file checks. No speech-to-text check of the narration |
-| FR-17 | Done | Three gates tied to exact hashes |
+| FR-17 | Done | Three gates tied to exact hashes. `RENDERMIND_AUTO_APPROVE` lets the server approve work without blocking problems. It is off by default and recorded as automatic |
 | FR-18 | Partial | Files download one by one. There is no zip, thumbnail or title metadata |
 | FR-19, FR-20 | Not built | P1, YouTube |
 
@@ -39,7 +39,7 @@ Last updated 2026-12-30. "Done" means it was built and tested here.
 | Screen | State | Limits |
 | --- | --- | --- |
 | Dashboard, Projects, Videos, Approvals | Done | A video is deleted from Videos or from its project page. It cannot be undone |
-| New production | Done | One format (16:9), one template (visual glossary), separate captions. One video or a series. The other options are shown as "Not built yet" |
+| New production | Done | Paste text or upload a file. One format (16:9), one template (visual glossary), separate captions. One video or a series. The other options are shown as "Not built yet" |
 | Sources | Done | Read only |
 | Harness | Done | Shows 13 roles and 2 approvals. Research and Publishing are marked "Not built". The running state was only tested with changed sample data, not with a real 4K run |
 | Thumbnails | Partial | See FR-15 |

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { api, type Gate, message, type Project, send } from "@/lib/api";
+import { api, AUTOMATIC, type Gate, message, type Project, send } from "@/lib/api";
 
 const COPY: Record<Gate, { name: string; meaning: string; change: string }> = {
   screenplay: {
@@ -52,6 +52,13 @@ export function DecisionPanel({ project, gate, blocking, progress, onDone }: { p
     }
   }
 
+  if (approved && last?.reviewer === AUTOMATIC) {
+    return (
+      <p className="text-soft">
+        <strong className="font-semibold text-text">This {copy.name} was approved automatically.</strong> {last.note} {new Date(last.at).toLocaleString()}
+      </p>
+    );
+  }
   if (approved) {
     return (
       <p className="text-soft">

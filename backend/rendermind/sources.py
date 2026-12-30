@@ -9,6 +9,7 @@ from .schemas import Card, Evidence
 
 MAX_BYTES = 5_000_000
 MAX_PARTS = 100
+EXCERPT = "   > "  # the pasted passage under a term, kept for the reader of the file
 _CARD = re.compile(r"^(\d+)\.\s+\*\*(.+?)\*\*\s+[—–-]\s+(.+)$")
 _CHAPTER = re.compile(r"^##\s+Chapter\s+(\d+):\s*(.+)$")
 _PART = re.compile(r"^Series: part (\d+) of (\d+)$", re.M)
@@ -43,6 +44,8 @@ def split(text: str, size: int) -> list[str]:
             chapter = line
         elif _CARD.match(line):
             cards.append((chapter, line))
+        elif cards and line.startswith(EXCERPT):
+            cards[-1] = (cards[-1][0], f"{cards[-1][1]}\n{line}")
         elif not cards and not chapter and not _PART.match(line):
             intro.append(line)
     added = _ADDED.search(text)

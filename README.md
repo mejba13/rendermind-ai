@@ -52,6 +52,7 @@ RENDERMIND_HOST_NAME="Your Name"
 RENDERMIND_HOST_ROLE="AI Engineer"
 RENDERMIND_HOST_SPOKEN="Your Name"   # how the voice says it
 RENDERMIND_VOICE=am_michael          # any Kokoro voice
+RENDERMIND_AUTO_APPROVE=true         # continue without you when the checks find no blocking problem
 ```
 
 More: [architecture](docs/ARCHITECTURE.md), [testing](docs/TESTING.md), [security](docs/SECURITY.md), [decisions](docs/adr/README.md).

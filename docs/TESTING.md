@@ -16,7 +16,8 @@ npm run typecheck && npm run lint && npm run build
 | --- | --- |
 | `test_policy.py` | Paid providers are blocked, API keys never reach a child process, the sandbox works |
 | `test_core.py` | Parsing, schemas, repair loop, source fidelity, captions, cache keys |
-| `test_api.py` | Sign-in, uploads, approval gates, stale approvals |
+| `test_lesson.py` | Sorting pasted text: invented quotes, wrong terms, empty results, sign-in |
+| `test_api.py` | Sign-in, uploads, approval gates, stale approvals, automatic approval, render order |
 | `test_studio.py` | Studio lists, counts, version comparison, cover choice, limits on demo projects, no secrets in settings |
 | `test_workflow.py` | Real Temporal: gates, worker restart, agent outage, cancel |
 | `test_render.py` | Real Blender: smoke test, layout check, stop |

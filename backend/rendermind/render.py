@@ -16,7 +16,10 @@ FPS = 30
 MASTER, PREVIEW = (3840, 2160), (1920, 1080)
 TEMPLATE = Path(__file__).parent / "blender" / "scene.py"
 PRESENTER = TEMPLATE.with_name("presenter.py")
-FONTS = [TEMPLATE.parent / "fonts" / f"GoogleSans-{w}.ttf" for w in ("Regular", "Bold")]
+FONTS = {w.lower(): TEMPLATE.parent / "fonts" / f"GoogleSans-{w}.ttf" for w in ("Medium", "SemiBold", "Bold")}
+# Font size in scene units. 0.17 is about 21 pixels in a 1080p video.
+MIN_TEXT = 0.17
+SAFE = 0.03  # part of the frame that text keeps clear on every side
 
 
 class RenderError(RuntimeError):
@@ -61,7 +64,7 @@ def render(
         "width": size[0],
         "height": size[1],
         "samples": settings.render_samples,
-        "fonts": [str(f) for f in FONTS],
+        "fonts": {name: str(path) for name, path in FONTS.items()},
         "out": str(job.resolve()),
         "stills": stills,
         "mouth": mouth or [],
@@ -119,12 +122,17 @@ def check_layout(scene: Scene, layout: dict) -> list[Finding]:
     area = layout["visual_area"]
     for t in layout["texts"]:
         x0, y0, x1, y1 = t["box"]
-        if x0 < 0.02 or y0 < 0.02 or x1 > 0.98 or y1 > 0.98:
+        if x0 < SAFE or y0 < SAFE or x1 > 1 - SAFE or y1 > 1 - SAFE:
             block(f"text leaves the safe area: {t['text'][:40]!r}")
-        if t["size"] < 0.15:
+        if t["size"] < MIN_TEXT:
             block(f"text is too small to read: {t['text'][:40]!r}")
         if not t["visual"] and x0 < area[2] and x1 > area[0] and y0 < area[3] and y1 > area[1]:
             block(f"the visual overlaps the text: {t['text'][:40]!r}")
+    for i, one in enumerate(layout["texts"]):
+        for other in layout["texts"][i + 1 :]:
+            a, b = one["box"], other["box"]
+            if a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]:
+                block(f"two texts overlap: {one['text'][:30]!r} and {other['text'][:30]!r}")
     if min(area[:2]) < 0 or max(area[2:]) > 1:
         block("the visual leaves the frame")
     return found

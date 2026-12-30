@@ -216,7 +216,7 @@ def test_a_new_font_makes_new_pictures(cards, visual, monkeypatch, tmp_path):
     before = produce.scene_key(scene, render.MASTER)
     other = tmp_path / "other.ttf"
     other.write_bytes(b"x")
-    monkeypatch.setattr(render, "FONTS", [other])
+    monkeypatch.setattr(render, "FONTS", {"bold": other})
     assert produce.scene_key(scene, render.MASTER) != before
 
 

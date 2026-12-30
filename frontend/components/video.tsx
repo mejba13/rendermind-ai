@@ -1,9 +1,10 @@
+import { usePoster } from "@/components/branded-cover";
 import { Findings } from "@/components/findings";
 import type { Project } from "@/lib/api";
 
 const FILES: Record<string, string> = {
-  "video.mp4": "4K video",
-  "preview-1080p.mp4": "Small video for a quick look",
+  "video.mp4": "4K video for YouTube",
+  "preview-1080p.mp4": "1080p video for social media",
   "captions.srt": "Captions for YouTube",
   "captions.vtt": "Captions for websites",
   "chapters.txt": "Chapter times for the video description",
@@ -14,6 +15,7 @@ const FILES: Record<string, string> = {
 
 export function Video({ project }: { project: Project }) {
   const made = project.export;
+  const poster = usePoster(made ? project.title : undefined);
   if (!made) {
     return <p className="text-soft">No video yet. Rendering starts after you approve the screenplay and the storyboard.</p>;
   }
@@ -24,7 +26,7 @@ export function Video({ project }: { project: Project }) {
       {made.revision !== project.storyboard?.revision && (
         <p className="text-amber">This video shows version {made.revision}. The storyboard has changed since then, so approve the new version to render again.</p>
       )}
-      <video controls preload="metadata" className="aspect-video w-full rounded-lg bg-ink" src={`${url(preview)}?v=${made.digest}`}>
+      <video controls preload="metadata" poster={poster} className="aspect-video w-full rounded-lg bg-ink" src={`${url(preview)}?v=${made.digest}`}>
         <track kind="captions" srcLang="en" label="English" src={`${url("captions.vtt")}?v=${made.digest}`} />
       </video>
       <div className="grid gap-10 md:grid-cols-2">

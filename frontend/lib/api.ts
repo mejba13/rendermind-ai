@@ -119,9 +119,22 @@ export interface StudioSettings {
   host: { name: string; role: string };
   render: { width: number; height: number; fps: number; samples: number; parallel: number; timeout_s: number };
   agents: { timeout_s: number };
+  auto_approve: boolean;
   storage: { folder: string; min_free_gb: number; free_bytes: number; folders: Record<string, number> };
   source_limit_bytes: number;
+  paste_limit: number;
 }
+
+/** Pasted text while the lesson editor and the fact checker work on it. */
+export interface LessonDraft {
+  state: "working" | "ready" | "failed";
+  step: string;
+  error: string | null;
+  result: { title: string; audience: string; text: string; notes: string[] } | null;
+}
+
+/** The reviewer the server writes when RENDERMIND_AUTO_APPROVE is on. */
+export const AUTOMATIC = "Automatic approval";
 
 /** Sent when the token is missing or old, so the shell can ask for it on any screen. */
 export const SIGNED_OUT = "rendermind:signed-out";
@@ -168,10 +181,10 @@ export const STAGES: Record<string, string> = {
   created: "Not started",
   planning: "Planning the lesson",
   storyboarding: "Drawing the storyboard",
-  awaiting_plan_approval: "Waiting for your review",
+  awaiting_plan_approval: "Plan not approved yet",
   rendering: "Rendering in 4K",
   assembling: "Joining and checking the video",
-  awaiting_final_approval: "Video waiting for your approval",
+  awaiting_final_approval: "Video not approved yet",
   approved: "Approved",
   failed: "Stopped by a problem",
   cancelled: "Cancelled",

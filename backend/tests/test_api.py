@@ -1,10 +1,12 @@
+import asyncio
+
 import httpx
 import pytest
 
-from rendermind import planner, sources, store
+from rendermind import activities, planner, sources, store
 from rendermind.api import app
 from rendermind.config import settings
-from rendermind.db import Export, Session
+from rendermind.db import Export, Project, Session
 from rendermind.schemas import Finding, Network
 
 from .conftest import SOURCE
@@ -131,6 +133,116 @@ async def test_final_approval_needs_the_exact_clean_file(client, project, tmp_pa
     assert await decide(client, project, "final", "c" * 64) == 409
     assert await decide(client, project, "final", "d" * 64) == 201
     assert await store.final_allowed(project, "d" * 64)
+
+
+async def test_automatic_approval_is_off_until_it_is_turned_on(client, project):
+    await store.set_stage(project, "awaiting_plan_approval", "ready")
+    assert await activities.approved_revision(str(project)) is None
+
+
+async def test_automatic_approval_is_recorded_as_automatic(client, project, monkeypatch, tmp_path):
+    monkeypatch.setattr(settings, "auto_approve", True)
+    await store.set_stage(project, "storyboarding", "drawing")
+    assert await activities.approved_revision(str(project)) is None
+    await store.set_stage(project, "awaiting_plan_approval", "ready")
+    assert await activities.approved_revision(str(project)) == 1
+    assert await activities.approved_revision(str(project)) == 1
+    state = (await client.get(f"/api/projects/{project}")).json()
+    assert sorted((a["kind"], a["reviewer"]) for a in state["approvals"]) == [
+        ("screenplay", store.AUTOMATIC),
+        ("storyboard", store.AUTOMATIC),
+    ]
+    for digest, blocking in (("e" * 64, 1), ("f" * 64, 0)):
+        async with Session.begin() as db:
+            db.add(
+                Export(
+                    project_id=project,
+                    storyboard_revision=1,
+                    digest=digest,
+                    directory=str(tmp_path),
+                    report={"blocking": blocking, "findings": []},
+                )
+            )
+        assert await activities.final_approved(str(project), digest) is (blocking == 0)
+
+
+async def test_a_finished_sample_is_approved_when_the_worker_starts(project, monkeypatch, tmp_path):
+    async with Session.begin() as db:
+        (await db.get(Project, project)).demo = True
+        db.add(
+            Export(
+                project_id=project,
+                storyboard_revision=1,
+                digest="a" * 64,
+                directory=str(tmp_path),
+                report={"blocking": 0, "findings": []},
+            )
+        )
+    await store.set_stage(project, "awaiting_final_approval", "ready")
+    await store.approve_samples()
+    assert not await store.final_allowed(project, "a" * 64)
+    monkeypatch.setattr(settings, "auto_approve", True)
+    await store.approve_samples()
+    assert await store.final_allowed(project, "a" * 64)
+    async with Session() as db:
+        assert (await db.get(Project, project)).stage == "approved"
+    async with Session.begin() as db:
+        (await db.get(Project, project)).demo = False  # other tests count the samples
+
+
+async def test_automatic_approval_never_beats_a_problem_or_a_person(client, project, monkeypatch):
+    monkeypatch.setattr(settings, "auto_approve", True)
+    await store.set_stage(project, "awaiting_plan_approval", "ready")
+    board = (await client.get(f"/api/projects/{project}")).json()["storyboard"]
+    await decide(client, project, "storyboard", board["digest"], "rejected")
+    assert await activities.approved_revision(str(project)) is None
+    bad = Finding(rule="fact-check", severity="blocking", message="wrong").model_dump()
+    await store.add_storyboard(project, board["content"], "b" * 64, [bad])
+    assert await activities.approved_revision(str(project)) is None
+
+
+@pytest.mark.parametrize("answer", ["clean", "wrong", "offline"])
+async def test_an_agent_checks_an_edit_before_it_is_approved(client, project, monkeypatch, answer):
+    monkeypatch.setattr(settings, "auto_approve", True)
+    monkeypatch.setattr(activities, "_make_still", lambda scene, stop: None)
+    monkeypatch.setattr(activities.activity, "heartbeat", lambda: None)
+    seen = []
+
+    def check(scenes, numbers, record):
+        seen.extend(s.id for s in scenes)
+        if answer == "offline":
+            raise activities.AgentUnavailable("signed out")
+        bad = Finding(rule="fact-check", severity="blocking", message="wrong", scene_id=scenes[0].id)
+        return [bad] if answer == "wrong" else []
+
+    monkeypatch.setattr(planner, "review_scenes", check)
+    await store.set_stage(project, "awaiting_plan_approval", "ready")
+    digest = (await client.get(f"/api/projects/{project}")).json()["storyboard"]["digest"]
+    edit = {"visual": {"type": "network", "layers": [4, 4]}, "base_digest": digest}
+    await client.put(f"/api/projects/{project}/scenes/card-001/visual", json=edit)
+    assert await activities.approved_revision(str(project)) is None
+    await activities.render_stills(str(project))
+    assert seen == ["card-001"]
+    assert await activities.approved_revision(str(project)) == (2 if answer == "clean" else None)
+
+
+async def test_the_oldest_project_renders_first():
+    queue, order = activities.RenderQueue(1), []
+
+    async def job(rank, name):
+        async with queue.place(rank):
+            order.append(name)
+            await asyncio.sleep(0)
+
+    async with queue.place((0,)):
+        jobs = [asyncio.create_task(job(r, n)) for r, n in (((2,), "late"), ((1,), "gone"), ((1,), "early"))]
+        await asyncio.sleep(0)
+        jobs[1].cancel()
+        await asyncio.sleep(0)
+    await asyncio.gather(*jobs, return_exceptions=True)
+    assert order == ["early", "late"]
+    async with asyncio.timeout(1), queue.place((0,)):
+        pass
 
 
 async def test_only_bundle_files_can_be_downloaded(client, project):

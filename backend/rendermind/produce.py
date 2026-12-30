@@ -43,7 +43,7 @@ def scene_key(scene: Scene, size: tuple[int, int]) -> str:
             voice.LEAD_S,
             voice.TAIL_S,
             sha256(render.TEMPLATE),
-            [sha256(f) for f in render.FONTS],
+            [sha256(f) for f in render.FONTS.values()],
             sha256(render.PRESENTER) if scene.host else None,
         ],
         sort_keys=True,
@@ -76,7 +76,7 @@ def produce_scene(
             stop=stop,
             mouth=mouth,
         )
-        media.encode_scene(work / "render", frames, work / "video.mp4")
+        media.encode_scene(work / "render", frames, work / "video.mp4", closing=scene.kind == "outro")
         info = media.probe(work / "video.mp4")["streams"][0]
         if (info["width"], info["height"], int(info["nb_frames"])) != (*size, frames):
             raise media.MediaError(f"{scene.id}: encoded file does not match the plan")

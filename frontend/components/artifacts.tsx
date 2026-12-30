@@ -19,7 +19,7 @@ function rows(p: Project): Row[] {
   const none = { state: "waiting" as State, words: "Not made yet" };
   const review = (approved: boolean) => {
     if (approved) return { state: "done" as State, words: "Approved" };
-    return p.demo ? { state: "done" as State, words: "Sample" } : { state: "yours" as State, words: "Needs review" };
+    return p.demo ? { state: "done" as State, words: "Sample" } : { state: "yours" as State, words: "Not approved" };
   };
   const short = (digest: string) => digest.slice(0, 8);
   const seconds = Number(made?.report.measured.seconds ?? 0);
@@ -31,7 +31,7 @@ function rows(p: Project): Row[] {
     {
       name: "Video",
       detail: made ? `${clock(seconds)} long, hash ${short(made.digest)}` : "Joined after every scene is finished",
-      ...(made ? (gates.final.approved ? review(true) : { state: "yours" as State, words: gates.final.digest ? "Needs review" : "Older version" }) : none),
+      ...(made ? (gates.final.approved ? review(true) : { state: "yours" as State, words: gates.final.digest ? "Not approved" : "Older version" }) : none),
       view: "video",
     },
   ];

@@ -25,7 +25,8 @@ Studio (Next.js :53100) → API (FastAPI :58080) → Temporal (:57233) → worke
 
 ## Rules that hold the design together
 
-- **Agents never write code.** They return data that must match a strict schema. Definitions are copied from the source. The teacher's explanation is written by Claude, checked by Codex and marked for human approval.
+- **Agents never write code.** They return data that must match a strict schema. Definitions are copied from the source. The teacher's explanation is written by Claude, checked by Codex and marked for approval.
+- **Pasted text becomes a normal lesson file.** `lesson.py` asks Claude for chapters, terms and an exact quote for each term. The server rejects quotes that are not in the text. Codex checks the definitions, Claude gets one chance to fix them, and terms that are still wrong are removed with a note.
 - **Presenter selection.** Blender builds the illustrated host in `blender/presenter.py`. The Engr Mejba Ahmed profile has an indigo hoodie with the RenderMind emblem, dark glasses, a two-line badge and a website. Host motion uses speech timing, seeded gestures and blinks. The presenter script digest participates in scene caching. The original photo stays on the studio covers.
 - **Series.** Projects and Videos group split uploads by base title and batch creation time. The API stamps each successive part one millisecond earlier. Standalone uploads stay separate.
 - **Approvals name a hash.** `store.production_allowed` compares the newest decision with the newest storyboard hash. An edit creates a new hash, so old approvals stop counting. The render activity checks this again.
