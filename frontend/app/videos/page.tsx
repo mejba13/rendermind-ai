@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Collections } from "@/components/collections";
 import { DemoBadge, Loading, PageHead, Problem, Segmented } from "@/components/ui";
+import { YouTubeStatus } from "@/components/youtube";
 import { quality, shape, Thumb, VideoActions, VideoCard, VideoDialog, VideoStatusLabel } from "@/components/video-card";
 import { clock, day, type VideoRow } from "@/lib/api";
 import { useApi } from "@/lib/use-api";
@@ -15,6 +16,8 @@ const FILTERS = {
   progress: { label: "In progress", keep: (v: VideoRow) => v.status === "in_progress" },
   completed: { label: "Completed", keep: (v: VideoRow) => v.file !== null },
   approved: { label: "Approved", keep: (v: VideoRow) => v.status === "approved" },
+  upload: { label: "To upload", keep: (v: VideoRow) => v.status === "approved" && (!v.youtube || v.youtube.outdated) },
+  youtube: { label: "On YouTube", keep: (v: VideoRow) => Boolean(v.youtube) },
   failed: { label: "Failed", keep: (v: VideoRow) => v.status === "failed" || v.status === "stopped" },
 };
 type Filter = keyof typeof FILTERS;
@@ -83,11 +86,11 @@ export default function Videos() {
       <Collections rows={shown}>{(items) => layout === "grid" ? (
           <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
             {items.map((v) => (
-              <VideoCard key={v.id} video={v} onPlay={setPlaying} onDeleted={reload} />
+              <VideoCard key={v.id} video={v} onPlay={setPlaying} onChanged={reload} />
             ))}
           </div>
         ) : (
-          <Rows videos={items} onPlay={setPlaying} onDeleted={reload} />
+          <Rows videos={items} onPlay={setPlaying} onChanged={reload} />
       )}</Collections>
       <VideoDialog video={playing} onClose={() => setPlaying(null)} />
     </div>
@@ -103,13 +106,13 @@ function Icon({ of: Symbol, name }: { of: typeof List; name: string }) {
   );
 }
 
-function Rows({ videos, onPlay, onDeleted }: { videos: VideoRow[]; onPlay: (v: VideoRow) => void; onDeleted: () => Promise<void> }) {
+function Rows({ videos, onPlay, onChanged }: { videos: VideoRow[]; onPlay: (v: VideoRow) => void; onChanged: () => Promise<void> }) {
   return (
     <div className="panel relative overflow-x-auto">
-      <table className="w-full min-w-[52rem] text-left">
+      <table className="w-full min-w-[64rem] text-left">
         <thead className="text-sm text-soft">
           <tr className="border-b border-line">
-            {["Video", "Status", "Format", "Length", "Made", "Actions"].map((h) => (
+            {["Video", "Status", "Format", "Length", "Made", "YouTube", "Actions"].map((h) => (
               <th key={h} className="px-5 py-3 font-medium">
                 {h}
               </th>
@@ -140,8 +143,9 @@ function Rows({ videos, onPlay, onDeleted }: { videos: VideoRow[]; onPlay: (v: V
               </td>
               <td className="px-5 py-3 text-sm text-soft tabular-nums">{v.file?.seconds != null ? clock(v.file.seconds) : "No file yet"}</td>
               <td className="px-5 py-3 text-sm whitespace-nowrap text-soft">{v.file ? day(v.file.made_at) : "No file yet"}</td>
+              <td className="px-5 py-3 text-sm whitespace-nowrap">{v.file ? <YouTubeStatus video={v} onChanged={onChanged} /> : <span className="text-soft">No file yet</span>}</td>
               <td className="px-5 py-3 text-sm whitespace-nowrap">
-                <VideoActions video={v} onDeleted={onDeleted} />
+                <VideoActions video={v} onChanged={onChanged} />
               </td>
             </tr>
           ))}

@@ -21,17 +21,34 @@ RNG = random.Random(SCENE["id"])  # noqa: S311
 CX, CZ = 3.65, 0.0  # centre of the visual area
 W, H = 6.2, 5.4
 
-NIGHT, EMBER, CLAY = (0.0045, 0.0022, 0.0018), (0.62, 0.075, 0.012), (0.80, 0.60, 0.48)
-WHITE, MUTED, SLAB, DIM = (0.93, 0.87, 0.83), (0.44, 0.34, 0.29), (0.045, 0.026, 0.021), (0.17, 0.085, 0.06)
-AMBER = (1.0, 0.58, 0.07)
+# The studio's own colours, by the names they have in frontend/app/globals.css. A test keeps them equal.
+# "edge" exists only here: a box on the board needs one step more light than a line in the studio.
+BRAND = {
+    "ink": "#0a0605",
+    "panel": "#140f0d",
+    "raised": "#231a17",
+    "line": "#3a2e29",
+    "edge": "#5a4840",
+    "text": "#faf6f3",
+    "soft": "#c9beb7",
+    "ember": "#ff7a3d",
+    "clay": "#d9c8be",
+    "amber": "#ffd45e",
+}
 
-MEJBA = (SCENE.get("host") or {}).get("name", "").strip().casefold() == "engr mejba ahmed"
-if MEJBA:
-    NIGHT, EMBER, CLAY = (0.016, 0.006, 0.046), (0.42, 0.07, 0.9), (0.82, 0.55, 0.99)
-    WHITE, MUTED, SLAB, DIM = (1, 0.98, 1), (0.56, 0.46, 0.75), (0.07, 0.035, 0.15), (0.22, 0.09, 0.38)
 
+def linear(code):
+    """Blender works with linear light, a web colour does not."""
+    parts = (int(code[i : i + 2], 16) / 255 for i in (1, 3, 5))
+    return tuple(c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in parts)
+
+
+NIGHT, SLAB, DIM, WHITE, MUTED, EMBER, CLAY, AMBER = (
+    linear(BRAND[n]) for n in ("ink", "line", "edge", "text", "soft", "ember", "clay", "amber")
+)
 # White letters need a deeper fill than the bright brand colour used for lines and shapes.
-PANEL = (0.20, 0.028, 0.52) if MEJBA else (0.36, 0.04, 0.008)
+PANEL = linear("#a3390f")
+MEJBA = (SCENE.get("host") or {}).get("name", "").strip().casefold() == "engr mejba ahmed"
 HOST = SCENE.get("host")
 BOARD_X, BOARD_SCALE, BOARD_FLOOR = 4.20, 0.79, -3.08  # where the visual sits on the smart board
 
@@ -60,14 +77,14 @@ def material(name, color, glow=0.0, rough=0.35, alpha=1.0):
 M = {
     "ember": material("ember", EMBER, 0.55),
     "clay": material("clay", CLAY, 0.45),
-    "accent": material("accent", (1, 0.38, 0.8) if MEJBA else (1.0, 0.27, 0.075), 0.9),
+    "accent": material("accent", EMBER, 0.9),
     "white": material("white", WHITE, 0.9),
     "muted": material("muted", MUTED, 0.9),
     "panel": material("panel", PANEL, 0.45, 0.6),
     "slab": material("slab", SLAB, 0.25, 0.6),
     "dim": material("dim", DIM, 0.3, 0.6),
     "amber": material("amber", AMBER, 0.8),
-    "dust": material("dust", (0.38, 0.11, 0.04), 0.8),
+    "dust": material("dust", tuple(c * 0.35 for c in EMBER), 0.8),
 }
 for name in ("panel", "slab", "dim"):
     M[name].node_tree.nodes["Principled BSDF"].inputs["Specular IOR Level"].default_value = 0.12
@@ -92,10 +109,10 @@ def letters(name, color):
 
 for name, color in (
     ("white", WHITE),
-    ("muted", tuple(min(1, c * 1.35) for c in MUTED)),
+    ("muted", MUTED),
     ("clay", CLAY),
-    ("accent", (1, 0.38, 0.8) if MEJBA else (1.0, 0.36, 0.13)),
-    ("ink", (0.022, 0.006, 0.05) if MEJBA else (0.03, 0.009, 0.004)),
+    ("accent", EMBER),
+    ("ink", NIGHT),
 ):
     M[f"text-{name}"] = letters(name, color)
 
@@ -710,10 +727,10 @@ def classroom(top):
     for o in visual_objects:
         if o.parent is None:
             o.parent = holder
-    material("board", (0.015, 0.009, 0.038) if MEJBA else (0.014, 0.0075, 0.006), 0.35, 0.8)
+    material("board", linear(BRAND["panel"]), 0.35, 0.8)
     M["board"] = bpy.data.materials["board"]
     M["board"].node_tree.nodes["Principled BSDF"].inputs["Specular IOR Level"].default_value = 0.08
-    M["edge"] = material("edge", EMBER if MEJBA else (0.55, 0.13, 0.04), 0.9)
+    M["edge"] = material("edge", SLAB, 0.9)
     box(2.33, 0, 10.0, 7.72, "edge", y=0.72, d=0.10, r=0.16)
     box(2.33, 0, 9.92, 7.64, "board", y=0.66, d=0.12, r=0.15)
     del visual_objects[-2:]
@@ -729,8 +746,8 @@ def classroom(top):
     for loc, energy, size, color in (
         ((-7.2, -5.6, 3.8), 470, 3.6, (1, 0.93, 0.85)),
         ((-2.4, -5.4, 1.6), 150, 3.0, (1, 0.90, 0.84)),
-        ((-7.2, 2.6, 3.4), 260, 1.6, (0.56, 0.22, 1) if MEJBA else (1, 0.48, 0.22)),
-        ((-3.4, 2.2, 4.4), 220, 1.6, (1, 0.22, 0.68) if MEJBA else (1, 0.66, 0.44)),
+        ((-7.2, 2.6, 3.4), 260, 1.6, (1, 0.42, 0.18)),
+        ((-3.4, 2.2, 4.4), 220, 1.6, (1, 0.66, 0.44)),
     ):
         d = bpy.data.lights.new("host-light", "AREA")
         d.energy, d.size, d.color = energy, size, color

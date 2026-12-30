@@ -708,12 +708,10 @@ def _hoodie(mats):
         )
     )
     parts.append(_sphere("pull", 0.048, (0, -0.74, -2.26), mats["zip"], (0.84, 0.48, 1.7)))
-    # Four coloured panels form the R around the open play triangle.
+    # The studio mark: a page and a play triangle.
     for color, points in [
-        ("purple", [(9, 12), (24, 20), (24, 52), (9, 58)]),
-        ("pink", [(24, 32), (39, 40), (57, 57), (37, 57), (24, 44)]),
-        ("orchid", [(24, 34), (42, 24), (52, 30), (39, 40)]),
-        ("lilac", [(9, 12), (18, 6), (38, 6), (52, 16), (52, 30), (24, 14), (24, 21)]),
+        ("page", [(9, 14), (10.5, 10.5), (14, 9), (31, 9), (31, 53), (14, 53), (10.5, 51.5), (9, 48)]),
+        ("play", [(36.5, 13.6), (55, 31), (36.5, 48.4)]),
     ]:
         mesh = bpy.data.meshes.new("emblem")
         mesh.from_pydata(
@@ -868,18 +866,13 @@ def build(seed, frames, fps, mouth, *, mejba=False):
         "rib": _cloth("rib", (0.37, 0.40, 0.48)),
     }
     if mejba:
-        mats["shirt"] = _cloth("indigo", (0.021, 0.047, 0.20))
-        mats["zip"] = _mat("zip", (0.35, 0.32, 0.46), 0.3, metal=0.55)
-        mats["cord"] = _cloth("cord", (0.76, 0.72, 0.89))
-        for name, color in [
-            ("purple", (0.33, 0.008, 1)),
-            ("pink", (1, 0.005, 0.45)),
-            ("orchid", (0.66, 0.08, 1)),
-            ("lilac", (0.83, 0.47, 1)),
-        ]:
-            mats[name] = _mat(name, color, 0.6, glow=0.50)
-        mats["rib"] = _cloth("collar", (0.006, 0.004, 0.014))
-        mats["tee"] = _cloth("tee", (0.16, 0.17, 0.24))
+        mats["shirt"] = _cloth("charcoal", (0.040, 0.030, 0.026))
+        mats["zip"] = _mat("zip", (0.42, 0.36, 0.32), 0.3, metal=0.55)
+        mats["cord"] = _cloth("cord", (0.80, 0.74, 0.69))
+        mats["page"] = _mat("page", (0.956, 0.922, 0.896), 0.6, glow=0.45)
+        mats["play"] = _mat("play", (1.0, 0.195, 0.047), 0.6, glow=0.6)
+        mats["rib"] = _cloth("collar", (0.007, 0.005, 0.004))
+        mats["tee"] = _cloth("tee", (0.62, 0.56, 0.52))
     _nodes(mats["strand"])[1].inputs["Specular IOR Level"].default_value = 0.22
     scene = bpy.context.scene
     scene.render.hair_type = "STRIP"

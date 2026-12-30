@@ -8,6 +8,7 @@ import { Cover } from "@/components/cover";
 import { DeleteButton } from "@/components/delete";
 import { useStudio } from "@/components/shell";
 import { DemoBadge, StateLabel } from "@/components/ui";
+import { YouTubeStatus } from "@/components/youtube";
 import { ago, clock, day, size, type VideoRow, type VideoStatus } from "@/lib/api";
 import type { State } from "@/lib/pipeline";
 
@@ -37,7 +38,7 @@ function progress(v: VideoRow): string {
   return v.scenes ? `${v.scenes} scenes planned` : `Updated ${ago(v.updated_at)}`;
 }
 
-export function VideoCard({ video, onPlay, onDeleted }: { video: VideoRow; onPlay: (v: VideoRow) => void; onDeleted?: () => Promise<void> }) {
+export function VideoCard({ video, onPlay, onChanged }: { video: VideoRow; onPlay: (v: VideoRow) => void; onChanged?: () => Promise<void> }) {
   return (
     <article className="panel flex min-w-0 flex-col overflow-hidden">
       <Thumb video={video} onPlay={onPlay} />
@@ -52,15 +53,16 @@ export function VideoCard({ video, onPlay, onDeleted }: { video: VideoRow; onPla
         {video.stage === "rendering" && <progress value={video.rendered} max={video.scenes || 1} aria-label="Scenes rendered" className="meter mt-3 h-1.5 w-full" />}
         <div className="mt-auto flex flex-col items-start gap-3 pt-4 text-[0.9375rem]">
           <VideoStatusLabel video={video} />
-          <VideoActions video={video} onDeleted={onDeleted} />
+          {video.file && onChanged && <YouTubeStatus video={video} onChanged={onChanged} />}
+          <VideoActions video={video} onChanged={onChanged} />
         </div>
       </div>
     </article>
   );
 }
 
-/** The delete button shows only where the list can be read again afterwards. */
-export function VideoActions({ video, onDeleted }: { video: VideoRow; onDeleted?: () => Promise<void> }) {
+/** The delete button and the YouTube record show only where the list can be read again afterwards. */
+export function VideoActions({ video, onChanged }: { video: VideoRow; onChanged?: () => Promise<void> }) {
   const { reload } = useStudio();
   const review = video.pending[0];
   return (
@@ -73,12 +75,12 @@ export function VideoActions({ video, onDeleted }: { video: VideoRow; onDeleted?
       <Link href={review ? `/projects/${video.id}?view=${review === "final" ? "video" : review}` : `/projects/${video.id}`} className="font-medium underline-offset-4 hover:underline">
         Open
       </Link>
-      {onDeleted && (
+      {onChanged && (
         <DeleteButton
           project={video}
           className="inline-flex cursor-pointer items-center gap-1.5 text-soft underline-offset-4 hover:text-rose hover:underline"
           onDeleted={async () => {
-            await Promise.all([onDeleted(), reload()]);
+            await Promise.all([onChanged(), reload()]);
           }}
         />
       )}

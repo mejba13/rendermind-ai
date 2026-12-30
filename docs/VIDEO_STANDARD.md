@@ -34,6 +34,8 @@ code disagree. Change both together.
 ## 4. Picture and sound
 
 - 3840×2160, 30 frames per second, H.264 with AAC sound.
+- The studio's own colours: near-black, warm white and orange, with sand and yellow for a second and third meaning. The table is
+  `BRAND` in `backend/rendermind/blender/scene.py`, and a test compares it with `frontend/app/globals.css`. No other accent colour.
 - Google Sans. Titles are bold, body text is medium or semibold. No text is smaller than about 21 pixels at 1080p. Nothing overlaps
   and nothing is cut off.
 - The first frame is the title. The video never starts or ends on an unplanned black picture.
@@ -43,7 +45,10 @@ code disagree. Change both together.
 
 ## 5. Thumbnail
 
-- 1920×1080 JPEG in the studio's own layout: brand mark, part number, teacher, name.
+- 1920×1080 JPEG in the studio's own layout and colours: brand mark, part number, large words, one large face on orange, name.
+- The 3D host is the standard, because it is the person viewers see in the video. The real photo is the second choice, for a test on
+  YouTube. Three independent reviews on 2026-12-30 chose this order, but only narrowly. Real click numbers decide.
+- Nothing important goes into the lower right corner, because YouTube puts the video length there.
 - The thumbnail words are at most 5 words and 32 characters, readable on a phone. They add to the title and do not repeat it.
 - The same picture is the player's poster, so nobody sees an empty player.
 
@@ -57,7 +62,8 @@ The export contains `youtube.txt` with:
 - a sentence that says AI was used for the voice and the explanations;
 - 5 to 12 tags.
 
-A person uploads the video. Nothing in the studio publishes by itself.
+A person uploads the video. Nothing in the studio publishes by itself. After the upload, the person records the link on the Videos
+page, so the studio shows which videos are on YouTube, which are not, and which have an older version there.
 
 ## 7. Who does what
 

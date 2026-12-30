@@ -375,6 +375,7 @@ async def get_project(project_id: uuid.UUID, request: Request) -> dict[str, Any]
     return {
         **_summary(project),
         "paused": await studio.is_paused(request, project_id) if project.stage == "rendering" else False,
+        "youtube": studio.youtube_state(project, export),
         "source": source and {"filename": source.filename, "sha256": source.sha256, "rights": source.rights},
         "storyboard": board
         and {

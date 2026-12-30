@@ -1,9 +1,37 @@
 """The text a person pastes into YouTube. Nothing here uploads or publishes."""
 
+import re
+from urllib.parse import parse_qs, urlsplit
+
 from .schemas import Package, Storyboard
 
 TITLE_MAX = 100
 CHAPTER_MIN_S = 10  # YouTube accepts no shorter chapter
+WATCH = "https://www.youtube.com/watch?v="
+
+
+def youtube_id(link: str) -> str | None:
+    """The video in a watch, share, Shorts or Studio link. Anything else is refused."""
+    try:
+        parts = urlsplit(link.strip())
+        host = (parts.hostname or "").removeprefix("www.").removeprefix("m.")
+    except ValueError:
+        return None
+    if parts.scheme not in ("http", "https"):
+        return None
+    path = parts.path.strip("/").split("/")
+    found = ""
+    if host == "youtu.be":
+        found = path[0]
+    elif host == "youtube.com" and path == ["watch"]:
+        found = parse_qs(parts.query).get("v", [""])[0]
+    elif len(path) > 1 and (host, path[0]) in {
+        ("youtube.com", "shorts"),
+        ("youtube.com", "live"),
+        ("studio.youtube.com", "video"),
+    }:
+        found = path[1]
+    return found if re.fullmatch(r"[\w-]{11}", found, re.ASCII) else None
 
 
 def chapter_marks(scenes: list[tuple[float, float, str]]) -> list[str]:

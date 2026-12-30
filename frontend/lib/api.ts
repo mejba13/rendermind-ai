@@ -31,6 +31,8 @@ interface ProjectSummary {
   created_at: string;
   demo: boolean;
   cover: string | null;
+  /** What a person recorded. The studio does not ask YouTube. Missing in lists that do not show it. */
+  youtube?: { url: string; at: string; outdated: boolean } | null;
 }
 
 /** A project in a list. `scenes`, `rendered` and `pending` describe the newest storyboard. */

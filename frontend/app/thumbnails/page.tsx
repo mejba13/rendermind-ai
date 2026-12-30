@@ -4,10 +4,10 @@ import { Check, Download, Play, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useRef, useState } from "react";
-import { BrandedCover } from "@/components/branded-cover";
+import { BrandedCover, type Person } from "@/components/branded-cover";
 import { Cover } from "@/components/cover";
 import { useStudio } from "@/components/shell";
-import { Loading, PageHead, Problem } from "@/components/ui";
+import { Loading, PageHead, Problem, Segmented } from "@/components/ui";
 import { api, chaptersOf, editable, message, type Scene, send, stillUrl } from "@/lib/api";
 import { featured, useProject } from "@/lib/use-project";
 
@@ -125,20 +125,36 @@ export default function Thumbnails() {
 }
 
 function ThumbnailPreview({ title, words }: { title: string; words?: string }) {
+  const [person, setPerson] = useState<Person>("host");
   const [url, setUrl] = useState("");
   const [error, setError] = useState<unknown>(null);
   return (
     <section className="panel grid items-center gap-5 p-5 md:grid-cols-2">
       <div className="overflow-hidden rounded-xl">
-        <BrandedCover title={title} words={words} onExport={setUrl} onError={setError} />
+        <BrandedCover title={title} words={words} person={person} onExport={setUrl} onError={setError} />
       </div>
       <div>
         <h2 className="section-title">{title}</h2>
-        <p className="mt-1 mb-4 text-sm text-soft">Projects and Videos cover · 1920 × 1080 JPEG</p>
+        <p className="mt-1 mb-4 text-sm text-soft">1920 × 1080 JPEG. The 3D host matches the video. YouTube can test both pictures and keep the better one.</p>
+        <div className="mb-4">
+          <Segmented
+            label="Person on the thumbnail"
+            value={person}
+            onChange={(next) => {
+              if (next === person) return; // nothing is drawn again, so the finished picture stays
+              setUrl("");
+              setPerson(next);
+            }}
+            options={[
+              { value: "host", label: "3D host" },
+              { value: "photo", label: "My photo" },
+            ]}
+          />
+        </div>
         <div className="flex flex-wrap gap-3">
           <AvatarPreview />
           {error ? <Problem>{message(error)}</Problem> : url ? (
-            <a className="button-quiet gap-2" href={url} download={title + ".jpg"}>
+            <a className="button-quiet gap-2" href={url} download={`${title}${person === "photo" ? ", photo" : ""}.jpg`}>
               <Download aria-hidden className="size-4" /> Download thumbnail
             </a>
           ) : <Loading label="thumbnail" />}

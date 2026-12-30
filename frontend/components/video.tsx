@@ -4,6 +4,7 @@ import { Check, Copy } from "lucide-react";
 import { useEffect, useState } from "react";
 import { usePoster } from "@/components/branded-cover";
 import { Findings } from "@/components/findings";
+import { YouTubeStatus } from "@/components/youtube";
 import type { Project } from "@/lib/api";
 
 const FILES: Record<string, string> = {
@@ -18,7 +19,7 @@ const FILES: Record<string, string> = {
   "qa-report.json": "Quality report",
 };
 
-export function Video({ project }: { project: Project }) {
+export function Video({ project, onChanged }: { project: Project; onChanged: () => void | Promise<void> }) {
   const made = project.export;
   const poster = usePoster(made ? project.title : undefined, project.storyboard?.content.package?.thumbnail);
   if (!made) {
@@ -34,6 +35,7 @@ export function Video({ project }: { project: Project }) {
       <video controls preload="metadata" poster={poster} className="aspect-video w-full rounded-lg bg-ink" src={`${url(preview)}?v=${made.digest}`}>
         <track kind="captions" srcLang="en" label="English" src={`${url("captions.vtt")}?v=${made.digest}`} />
       </video>
+      <YouTubeStatus video={project} onChanged={onChanged} />
       {made.files.includes("youtube.txt") && <YouTubeText url={`${url("youtube.txt")}?v=${made.digest}`} />}
       <div className="grid gap-10 md:grid-cols-2">
         <section>

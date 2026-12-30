@@ -22,7 +22,7 @@ Last updated 2026-12-30. "Done" means it was built and tested here.
 | FR-16 | Partial | Content, layout and file checks. No speech-to-text check of the narration |
 | FR-17 | Done | Three gates tied to exact hashes. `RENDERMIND_AUTO_APPROVE` lets the server approve work without blocking problems. It is off by default and recorded as automatic |
 | FR-18 | Partial | Files download one by one. `youtube.txt` holds title, description, chapters and tags. There is no zip, and the thumbnail is downloaded from its own page |
-| FR-19, FR-20 | Not built | P1, YouTube |
+| FR-19, FR-20 | Not built | P1, YouTube. A person can record the link of an uploaded video. The studio does not ask YouTube, so it cannot see a removed video |
 
 | ID | State | Notes |
 | --- | --- | --- |

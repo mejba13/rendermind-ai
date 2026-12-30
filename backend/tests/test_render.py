@@ -1,8 +1,11 @@
 """Real Blender runs, kept tiny."""
 
+import ast
+import re
 import subprocess
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
@@ -104,3 +107,13 @@ def test_only_the_ending_fades_to_black(tmp_path):
     assert first > 240 and last > 240
     first, last = ends(True)
     assert first > 240 and last < 40
+
+
+def test_videos_use_the_studio_colours():
+    """The template runs inside Blender and cannot be imported, so its table is read as text."""
+    styles = (Path(__file__).parents[2] / "frontend" / "app" / "globals.css").read_text()
+    studio = dict(re.findall(r"--color-(\w+): (#[0-9a-f]{6});", styles))
+    table = re.search(r"BRAND = (\{.*?\n\})", render.TEMPLATE.read_text(), re.DOTALL)
+    video = ast.literal_eval(table[1])
+    assert video.pop("edge")
+    assert len(video) == 9 and video == {name: studio[name] for name in video}

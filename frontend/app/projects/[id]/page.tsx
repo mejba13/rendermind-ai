@@ -241,7 +241,7 @@ export default function ProjectPage() {
 
       {view === "video" && (
         <>
-          <Video project={project} />
+          <Video project={project} onChanged={load} />
           {project.export && <DecisionPanel key="final" project={project} gate="final" blocking={project.export.report.blocking} onDone={load} />}
         </>
       )}

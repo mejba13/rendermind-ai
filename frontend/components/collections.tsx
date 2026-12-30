@@ -31,7 +31,7 @@ export function Collections<T extends ProjectRow>({ rows, children }: {
             <span className="rounded-lg bg-raised p-3 text-ember"><Layers aria-hidden className="size-5" /></span>
             <span className="min-w-0 flex-1">
               <span className="block card-title wrap-anywhere">{title}</span>
-              <span className="text-sm text-soft">{items.length} {items.length === 1 ? "video" : "videos"}{items.some((p) => p.pending.length > 0) && `, ${items.filter((p) => p.pending.length > 0).length} not approved yet`}</span>
+              <span className="text-sm text-soft">{items.length} {items.length === 1 ? "video" : "videos"}{items.some((p) => p.pending.length > 0) && `, ${items.filter((p) => p.pending.length > 0).length} not approved yet`}{items.some((p) => p.has_video) && `, ${items.filter((p) => p.youtube).length} on YouTube`}</span>
             </span>
             <ChevronDown aria-hidden className="size-5 group-open/series:rotate-180" />
           </summary>

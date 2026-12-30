@@ -5,7 +5,7 @@ import uuid
 
 import pytest
 
-from rendermind import activities, demo, planner, sources, store, studio
+from rendermind import activities, demo, planner, publish, sources, store, studio
 from rendermind.config import settings
 from rendermind.db import Export, Project, Session
 from rendermind.produce import sha256
@@ -245,3 +245,57 @@ async def test_blocking_findings_are_counted(client, project):  # noqa: F811
     await store.set_stage(project, "awaiting_plan_approval", "ready")
     waiting = [w for w in (await get(client, "/approvals"))["waiting"] if w["id"] == str(project)]
     assert {w["blocking"] for w in waiting} == {1}
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        "https://youtu.be/GRG7lR-0GXc?si=abc",
+        "https://www.youtube.com/watch?list=PL1&v=GRG7lR-0GXc",
+        "https://m.youtube.com/watch?v=GRG7lR-0GXc",
+        "https://youtube.com/shorts/GRG7lR-0GXc",
+        " https://studio.youtube.com/video/GRG7lR-0GXc/edit ",
+    ],
+)
+def test_every_kind_of_youtube_link_names_the_same_video(link):
+    assert publish.youtube_id(link) == "GRG7lR-0GXc"
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        "GRG7lR-0GXc",
+        "javascript:alert(1)//youtu.be/GRG7lR-0GXc",
+        "https://youtube.com.evil.example/watch?v=GRG7lR-0GXc",
+        "https://youtube.com/playlist?list=PL1",
+        "https://youtu.be/short",
+        "https://[bad",
+    ],
+)
+def test_other_links_are_refused(link):
+    assert publish.youtube_id(link) is None
+
+
+async def test_the_studio_remembers_which_file_is_on_youtube(client, project, tmp_path):  # noqa: F811
+    path, body = f"/api/projects/{project}/youtube", {"url": f"https://youtu.be/{uuid.uuid4().hex[:11]}"}
+    assert (await client.put(path, json=body)).status_code == 409  # there is no video to upload yet
+    await add_export(project, tmp_path)
+    await store.set_stage(project, "awaiting_final_approval", "look")
+    assert (await find(client, "/videos", project))["youtube"] is None
+    assert (await client.put(path, json={"url": "https://example.com"})).status_code == 422
+    assert (await client.put(path, json=body)).status_code == 204
+    video = await find(client, "/videos", project)
+    assert video["youtube"]["url"].endswith(body["url"][-11:]) and not video["youtube"]["outdated"]
+    await add_export(project, tmp_path)
+    assert (await find(client, "/videos", project))["youtube"]["outdated"]
+    assert (await get(client, f"/projects/{project}"))["youtube"]["outdated"]
+    assert (await client.delete(path)).status_code == 204
+    assert (await find(client, "/videos", project))["youtube"] is None
+
+
+async def test_one_link_belongs_to_one_video(client, project, tmp_path):  # noqa: F811
+    await add_export(project, tmp_path)
+    body = {"url": f"https://youtu.be/{uuid.uuid4().hex[:11]}"}
+    async with Session.begin() as db:
+        db.add(Project(title="First", audience="x", youtube_id=body["url"][-11:]))
+    assert (await client.put(f"/api/projects/{project}/youtube", json=body)).status_code == 409

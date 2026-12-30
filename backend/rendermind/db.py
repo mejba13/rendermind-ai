@@ -42,6 +42,9 @@ class Project(Base):
     error: Mapped[str | None]
     demo: Mapped[bool] = mapped_column(default=False, server_default=false())
     cover_scene: Mapped[str | None]
+    youtube_id: Mapped[str | None]
+    youtube_digest: Mapped[str | None]
+    youtube_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = _now()
 
 

@@ -11,12 +11,12 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import learning, lesson, render, sources, standard, store
+from . import learning, lesson, publish, render, sources, standard, store
 from .auth import Guard
 from .config import settings
 from .db import Approval, Claim, Event, Export, Project, SceneRender, Session, Source, StoryboardRow
@@ -102,9 +102,21 @@ class Snapshot:
             "rendered": self.renders.get("done", 0),
             "failed_scenes": self.renders.get("failed", 0),
             "has_video": self.export is not None,
+            "youtube": youtube_state(p, self.export),
             "pending": self.pending,
             "source": self.source and self.source.filename,
         }
+
+
+def youtube_state(project: Project, export: Export | None) -> dict[str, Any] | None:
+    """What a person recorded. The studio never asks YouTube, so it cannot know if the video was removed."""
+    if project.youtube_id is None:
+        return None
+    return {
+        "url": publish.WATCH + project.youtube_id,
+        "at": project.youtube_at,
+        "outdated": export is not None and export.digest != project.youtube_digest,
+    }
 
 
 async def snapshots(db: AsyncSession) -> list[Snapshot]:
@@ -524,6 +536,41 @@ async def set_cover(project_id: uuid.UUID, body: Cover) -> None:
             raise HTTPException(404, "Scene not found")
         project.cover_scene = body.scene_id
         db.add(Event(project_id=project_id, kind="cover", message=f"Thumbnail set to “{scene['title']}”"))
+
+
+class YouTube(BaseModel):
+    url: str = Field(min_length=1, max_length=300)
+
+
+@router.put("/projects/{project_id}/youtube", status_code=204)
+async def record_upload(project_id: uuid.UUID, body: YouTube) -> None:
+    """A person uploads the video and records the link here. Nothing is sent to YouTube."""
+    video = publish.youtube_id(body.url)
+    if video is None:
+        raise HTTPException(422, "This is not a link to a YouTube video")
+    async with Session.begin() as db:
+        project = await _known(db, project_id)
+        export = await store.latest_export(db, project_id)
+        if export is None:
+            raise HTTPException(409, "This project has no finished video yet")
+        other = await db.scalar(
+            select(Project.title).where(Project.youtube_id == video, Project.id != project_id).limit(1)
+        )
+        if other:
+            raise HTTPException(409, f"This link already belongs to “{other}”")
+        project.youtube_id, project.youtube_digest = video, export.digest
+        project.youtube_at = func.now()
+        db.add(Event(project_id=project_id, kind="youtube", message="Recorded as uploaded to YouTube"))
+
+
+@router.delete("/projects/{project_id}/youtube", status_code=204)
+async def forget_upload(project_id: uuid.UUID) -> None:
+    async with Session.begin() as db:
+        project = await _known(db, project_id)
+        if project.youtube_id is None:
+            return
+        project.youtube_id = project.youtube_digest = project.youtube_at = None
+        db.add(Event(project_id=project_id, kind="youtube", message="Marked as not on YouTube"))
 
 
 def _folder_bytes(path: Path) -> int:
