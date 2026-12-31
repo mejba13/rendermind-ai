@@ -108,10 +108,11 @@ export default function ProjectPage() {
 
   return (
     <div className="space-y-6">
-      <div className="panel space-y-6 p-5 md:p-6">
+      <div className="studio-head panel space-y-6 p-5 md:p-6">
         <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
-          <div className="max-w-[70ch]">
-            <h1 className="headline">
+          <div className="min-w-0 max-w-[70ch]">
+            <Link href="/projects" className="mb-3 inline-block text-sm font-medium text-ember hover:underline">← Projects</Link>
+            <h1 className="title">
               {project.title} {project.demo && <DemoBadge />}
             </h1>
             <p role="status" className="mt-2">
@@ -167,7 +168,7 @@ export default function ProjectPage() {
 
       {project.stage === "rendering" && <RenderProgress project={project} />}
 
-      <nav aria-label="Views" className="flex gap-1 relative overflow-x-auto rounded-xl bg-panel p-1">
+      <nav aria-label="Views" className="flex gap-1 relative overflow-x-auto rounded-xl border border-line/60 bg-panel p-1.5 [scrollbar-width:thin]">
         {VIEWS.map((v) => (
           <Link
             key={v}
@@ -175,7 +176,7 @@ export default function ProjectPage() {
             href={`?view=${v}`}
             scroll={false}
             aria-current={v === view ? "page" : undefined}
-            className="flex min-h-10 shrink-0 items-center gap-2 rounded-lg px-3.5 font-medium text-soft capitalize transition-colors hover:text-text aria-[current=page]:bg-text aria-[current=page]:text-ink"
+            className="flex min-h-10 shrink-0 items-center gap-2 rounded-lg px-3.5 font-medium text-soft capitalize transition-colors hover:text-text aria-[current=page]:bg-ember/15 aria-[current=page]:text-ember"
           >
             {v}
             {waiting[v] && (

@@ -42,8 +42,8 @@ export function RenderProgress({ project }: { project: Project }) {
       <ul className="mt-4 grid gap-x-8 gap-y-3 md:grid-cols-2">
         {active.map((r) => (
           <li key={r.scene_id}>
-            <span className="flex justify-between gap-4 text-sm">
-              <span className="truncate">{name(r.scene_id)}</span>
+            <span className="flex flex-wrap justify-between gap-x-4 gap-y-1 text-sm">
+              <span className="font-medium wrap-anywhere">{name(r.scene_id)}</span>
               <span className="shrink-0 text-soft tabular-nums">{r.total ? `${r.done} of ${r.total} frames` : "Recording the voice"}</span>
             </span>
             <progress value={r.done} max={r.total || 1} aria-label={name(r.scene_id)} className="meter mt-1 h-1 w-full" />

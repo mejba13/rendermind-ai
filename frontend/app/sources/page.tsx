@@ -44,18 +44,18 @@ export default function Sources() {
           </Link>
         }
       >
-        Your lesson files, and every term that was read from them. Markdown and text files work today. PDF and Word do not yet.
+        Explore lesson files and extracted terms. Upload Markdown or plain text.
       </PageHead>
       {error && <Problem>{error}</Problem>}
       {!data && !error && <Loading label="sources" />}
       {data?.length === 0 && <p className="panel p-8 text-soft">No source yet. Upload a lesson to start.</p>}
       {data && source && (
         <div className="grid items-start gap-5 lg:grid-cols-[20rem_minmax(0,1fr)]">
-          <ul aria-label="Source files" className="space-y-2">
+          <ul aria-label="Source files" className="max-h-72 space-y-2 overflow-y-auto p-1 lg:sticky lg:top-5 lg:max-h-[85dvh]">
             {data.map((s) => (
               <li key={s.id}>
                 <button aria-pressed={s.id === source.id} onClick={() => setPicked(s.id)} className="panel flex w-full cursor-pointer gap-3 p-4 text-left hover:bg-raised/70 aria-pressed:bg-raised">
-                  <FileText aria-hidden className="mt-0.5 size-5 shrink-0 text-soft" />
+                  <FileText aria-hidden className="size-9 shrink-0 rounded-xl bg-violet-400/10 p-2 text-violet-300" />
                   <span className="min-w-0">
                     <span className="block font-medium break-words">{s.filename}</span>
                     <span className="block text-sm text-soft">

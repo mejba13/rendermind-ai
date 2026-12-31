@@ -84,14 +84,14 @@ export default function NewProduction() {
 
   const problems = Object.values(agents ?? {}).filter(Boolean);
   return (
-    <div className="max-w-4xl space-y-6">
+    <div className="mx-auto max-w-5xl space-y-6">
       <PageHead title="New production">{settings?.auto_approve ? "Four short steps. After that, the agents check the plan and the video is made on its own." : "Four short steps. Nothing renders in 4K before you approve the plan."}</PageHead>
-      <ol aria-label="Steps" className="grid grid-cols-4 gap-2">
+      <ol aria-label="Steps" className="panel grid grid-cols-4 gap-3 p-4">
         {STEPS.map((name, i) => (
           <li key={name} aria-current={i === step ? "step" : undefined}>
             <button type="button" disabled={i >= step || busy} onClick={() => go(i)} className="block w-full cursor-pointer text-left disabled:cursor-default">
-              <span className={`block h-1 rounded-full ${i < step ? "bg-clay" : i === step ? "bg-text" : "bg-line"}`} />
-              <span className={`mt-2 block text-sm ${i === step ? "font-semibold" : "text-soft"}`}>
+              <span className={`block h-1 rounded-full ${i < step ? "bg-leaf" : i === step ? "bg-ember" : "bg-line"}`} />
+              <span className={`mt-2 block text-sm ${i === step ? "font-semibold text-ember" : "text-soft"}`}>
                 {i + 1}. {name}
               </span>
             </button>

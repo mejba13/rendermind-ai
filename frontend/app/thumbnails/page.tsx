@@ -65,7 +65,7 @@ export default function Thumbnails() {
           )
         }
       >
-        Download the branded video cover or select a storyboard frame for the dashboard.
+        Download a branded cover or choose a storyboard frame for the dashboard.
       </PageHead>
       {(error || listError || problem) && <Problem>{problem || error || listError}</Problem>}
       {planned?.length === 0 && <p className="panel p-8 text-soft">No pictures yet. They appear after a production plans its storyboard.</p>}
@@ -73,7 +73,7 @@ export default function Thumbnails() {
       {project && !shown && <p className="panel p-8 text-soft">This production has no storyboard yet.</p>}
       {project && <ThumbnailPreview key={project.id} title={project.title} words={project.storyboard?.content.package?.thumbnail} />}
       {project && shown && (
-        <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_27rem]">
+        <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(19rem,34%)]">
           <section className="panel p-4 md:p-5 xl:sticky xl:top-4">
             <Cover project={project} scene={shown.id} version={project.storyboard!.digest} className="aspect-video w-full rounded-xl" />
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
@@ -97,6 +97,7 @@ export default function Thumbnails() {
             </div>
           </section>
           <section aria-label="Frames" className="panel max-h-[calc(100dvh-10rem)] space-y-5 relative overflow-y-auto p-4">
+            <h2 className="section-title">Storyboard frames <span className="ml-1 text-sm text-soft">{scenes.length}</span></h2>
             {chaptersOf(scenes).map((chapter) => (
               <div key={chapter[0].id}>
                 <h3 className="mb-2 text-sm text-soft">{chapter[0].title}</h3>

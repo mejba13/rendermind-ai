@@ -44,7 +44,7 @@ export default function Videos() {
 
   return (
     <div className="space-y-5">
-      <PageHead title="Videos">Every production that has started, with the real file when it exists.</PageHead>
+      <PageHead title="Videos">Track work in progress, review exports and play completed videos.</PageHead>
       {error && <Problem>{error}</Problem>}
       <div className="flex flex-wrap items-center gap-3">
         <Segmented
@@ -53,10 +53,10 @@ export default function Videos() {
           onChange={(v) => router.replace(v === "all" ? "/videos" : `/videos?show=${v}`, { scroll: false })}
           options={(Object.keys(FILTERS) as Filter[]).map((k) => ({ value: k, label: FILTERS[k].label, count: data?.filter(FILTERS[k].keep).length }))}
         />
-        <label className="relative min-w-44 flex-1 xl:ml-auto xl:max-w-60">
+        <label className="relative min-w-44 flex-1 lg:ml-auto lg:max-w-60">
           <span className="sr-only">Search videos</span>
           <Search aria-hidden className="absolute top-3.5 left-3 size-4 text-soft" />
-          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" className="field pl-9" />
+          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search videos" className="field pl-9" />
         </label>
         <label>
           <span className="sr-only">Sort by</span>

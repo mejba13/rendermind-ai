@@ -37,7 +37,7 @@ export default function ApprovalCenter() {
 
   return (
     <div className="space-y-5">
-      <PageHead title="Approvals">Each approval covers one exact version. If the work changes, it needs a new one.</PageHead>
+      <PageHead title="Approvals" actions={data && <span className="rounded-full border border-amber/25 bg-ink px-4 py-2 text-sm font-medium text-amber">{data.waiting.length} pending</span>}>Review each version before it moves forward. Changes need a new approval.</PageHead>
       {error && <Problem>{error}</Problem>}
       {!data && !error && <Loading label="approvals" />}
       {data?.waiting.length === 0 && (
@@ -48,13 +48,13 @@ export default function ApprovalCenter() {
       )}
       {data && item && (
         <div className="grid items-start gap-5 lg:grid-cols-[20rem_minmax(0,1fr)]">
-          <ul aria-label="Waiting for a decision" className="space-y-2">
+          <ul aria-label="Waiting for a decision" className="max-h-72 space-y-2 overflow-y-auto p-1 lg:sticky lg:top-5 lg:max-h-[85dvh]">
             {data.waiting.map((w) => (
               <li key={`${w.id}-${w.kind}`}>
                 <button
                   aria-pressed={w === item}
                   onClick={() => router.replace(`/approvals?project=${w.id}&kind=${w.kind}`, { scroll: false })}
-                  className="panel grid w-full cursor-pointer grid-cols-[5.5rem_1fr] items-center gap-3 p-3 text-left hover:bg-raised/70 aria-pressed:bg-raised"
+                  className="panel grid w-full cursor-pointer grid-cols-[5rem_minmax(0,1fr)] items-center gap-3 p-3 text-left hover:bg-raised/70 aria-pressed:bg-raised"
                 >
                   <Cover project={w} scene={w.cover} version={w.digest} className="aspect-video w-full rounded-lg" />
                   <span className="min-w-0">

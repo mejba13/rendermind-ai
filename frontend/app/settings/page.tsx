@@ -24,14 +24,14 @@ export default function Settings() {
   return (
     <div className="space-y-5">
       <PageHead title="Settings">
-        These are the values in use now. To change one, edit <code className="text-text">.env</code> in the project folder and restart the studio.
+        View the active configuration. To make changes, edit <code className="text-text">.env</code> in the project folder and restart the studio.
       </PageHead>
       {error && <Problem>{error}</Problem>}
       {!data && !error && <Loading label="settings" />}
       {data && (
         <div className="grid items-start gap-5 lg:grid-cols-2">
           <Panel title="Provider policy" className="lg:col-span-2">
-            <p className="max-w-[70ch] text-soft">The rule is subscription first: no paid AI call can run. The list is fixed in code, in backend/rendermind/policy.py, so no screen can switch it by accident.</p>
+            <p className="max-w-[70ch] text-soft">The studio uses subscription and local providers. Paid API calls are blocked by the provider policy.</p>
             <ul className="mt-5 grid gap-x-10 sm:grid-cols-2">
               {data.providers.map((p) => (
                 <li key={p.id} className="flex items-center justify-between gap-4 border-b border-line/60 py-3">
@@ -83,7 +83,7 @@ export default function Settings() {
                     <li key={s.key} className="flex flex-wrap justify-between gap-x-4">
                       <span>{s.name}</span>
                       {health[s.key] ? (
-                        <span className="text-soft">Ready</span>
+                        <span className="rounded-full bg-leaf/10 px-2.5 py-0.5 text-sm text-leaf">Ready</span>
                       ) : (
                         <span className="text-rose">
                           Offline. Fix: <code>{s.fix}</code>
@@ -120,9 +120,9 @@ function Facts({ rows }: { rows: Row[] }) {
         <div key={k} className="flex flex-wrap items-baseline justify-between gap-x-6 py-2.5 first:pt-0">
           <dt>
             {k}
-            {variable && <code className="block text-xs break-all text-soft">{variable}</code>}
+            {variable && <code className="mt-1 block text-xs break-all text-soft">{variable}</code>}
           </dt>
-          <dd className="min-w-0 break-words text-soft">{v}</dd>
+          <dd className="min-w-0 font-medium wrap-anywhere text-text">{v}</dd>
         </div>
       ))}
     </dl>

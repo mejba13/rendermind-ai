@@ -1,62 +1,54 @@
-import Link from "next/link";
-import type { Overview } from "@/lib/api";
-import { seriesPart } from "@/lib/api";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { useEffect, useRef } from "react";
+import { Cover } from "@/components/cover";
+import type { Project } from "@/lib/api";
 
-type Track = Overview["queue"][number];
-
-/** Every production in render order. One clip is one scene, and a clip fills up while its frames render. */
-export function Timeline({ tracks, paused }: { tracks: Track[]; paused: Set<string> }) {
-  const longest = Math.max(...tracks.map((t) => t.total), 1);
-  // Lessons of very different length would make the clips of the short ones unreadable, so the scale has a ceiling.
-  const scale = Math.min(longest, 24);
+export function Timeline({ project, at, select }: { project: Project; at: number; select: (index: number) => void }) {
+  const strip = useRef<HTMLDivElement>(null);
+  const scenes = project.storyboard?.content.scenes ?? [];
+  const renders = new Map(project.renders.map((r) => [r.scene_id, r]));
+  useEffect(() => {
+    const box = strip.current;
+    const tile = box?.children[at] as HTMLElement | undefined;
+    if (box && tile) box.scrollLeft = tile.offsetLeft - (box.clientWidth - tile.offsetWidth) / 2;
+  }, [at]);
   return (
-    <ol className="border-t border-line/60">
-      {tracks.map((track) => (
-        <li key={track.project_id}>
-          <Link href={`/projects/${track.project_id}`} className="group grid items-center gap-x-6 gap-y-2 border-b border-line/60 py-3.5 transition-colors hover:bg-panel sm:grid-cols-[13rem_1fr_8rem]">
-            <Name title={track.title} />
-            <Clips track={track} width={Math.min(1, track.total / scale)} />
-            <span className="text-sm text-soft tabular-nums sm:text-right">
-              {track.done} of {track.total} scenes
-              {track.failed > 0 && <span className="text-rose">, {track.failed} failed</span>}
-              {track.waiting > 0 && paused.has(track.project_id) && <span className="sr-only">, paused</span>}
-            </span>
-          </Link>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-function Name({ title }: { title: string }) {
-  const part = seriesPart(title);
-  return (
-    <span className="truncate font-medium" title={title}>
-      {part ? (
-        <>
-          {part.lesson} <span className="text-soft">{part.part}</span>
-          <span className="sr-only"> of {part.of}</span>
-        </>
-      ) : (
-        title
-      )}
-    </span>
-  );
-}
-
-function Clips({ track, width }: { track: Track; width: number }) {
-  const clips = Array.from({ length: track.total }, (_, i) => {
-    if (i < track.done) return 1;
-    const active = track.active[i - track.done];
-    return active ? Math.max(0.08, active.total ? active.done / active.total : 0) : 0;
-  });
-  return (
-    <span aria-hidden className={`flex h-5 ${track.total > 40 ? "gap-px" : "gap-[3px]"}`} style={{ width: `${width * 100}%` }}>
-      {clips.map((part, i) => (
-        <span key={i} className="relative min-w-0 flex-1 overflow-hidden rounded-[2px] bg-line/70 transition-colors group-hover:bg-line">
-          {part > 0 && <span className={`absolute inset-y-0 left-0 ${part === 1 ? "bg-clay" : "beam"}`} style={{ width: `${part * 100}%` }} />}
+    <section className="mt-5 border-t border-line/60 pt-3">
+      <div className="mb-2 flex items-center gap-2">
+        <h3 className="mr-auto font-semibold">Render timeline</h3>
+        <button className="button size-10 px-0 hover:bg-raised" aria-label="Previous scene" disabled={!at} onClick={() => select(at - 1)}>
+          <ChevronLeft size={18} />
+        </button>
+        <span className="text-sm text-soft tabular-nums">
+          {at + 1} / {scenes.length}
         </span>
-      ))}
-    </span>
+        <button className="button size-10 px-0 hover:bg-raised" aria-label="Next scene" disabled={at >= scenes.length - 1} onClick={() => select(at + 1)}>
+          <ChevronRight size={18} />
+        </button>
+      </div>
+      <div ref={strip} className="relative flex gap-2 overflow-x-auto p-1 [scrollbar-width:thin]">
+        {scenes.map((scene, i) => {
+          const render = renders.get(scene.id);
+          const state = render?.status === "rendering" && project.paused ? "paused" : (render?.status ?? "planned");
+          const color =
+            state === "done" ? "bg-leaf" : state === "failed" ? "bg-rose" : state === "rendering" ? "beam" : state === "paused" ? "bg-amber" : "bg-line";
+          const label = `Scene ${i + 1} · ${scene.title} · ${state}`;
+          return (
+            <button
+              key={scene.id}
+              aria-label={label}
+              title={label}
+              aria-pressed={at === i}
+              onClick={() => select(i)}
+              className="relative min-w-24 flex-1 cursor-pointer overflow-hidden rounded-lg border-2 border-transparent transition hover:border-soft aria-pressed:border-ember"
+            >
+              <Cover project={project} version={project.storyboard?.digest ?? null} scene={scene.id} className="block aspect-video w-full" />
+              <span className="absolute bottom-1 left-1 rounded bg-black/85 px-1.5 text-xs font-medium tabular-nums">{String(i + 1).padStart(2, "0")}</span>
+              <span className={`block h-1 ${color}`} />
+            </button>
+          );
+        })}
+      </div>
+    </section>
   );
 }

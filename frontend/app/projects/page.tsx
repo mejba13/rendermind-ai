@@ -13,10 +13,11 @@ import { ago, type ProjectRow } from "@/lib/api";
 const ACTIVE = ["planning", "storyboarding", "rendering", "assembling"];
 const FILTERS = {
   all: { label: "All", keep: () => true },
-  active: { label: "Running", keep: (p: ProjectRow) => ACTIVE.includes(p.stage) },
-  waiting: { label: "Not approved", keep: (p: ProjectRow) => p.pending.length > 0 },
+  active: { label: "Active", keep: (p: ProjectRow) => ACTIVE.includes(p.stage) },
+  waiting: { label: "Needs review", keep: (p: ProjectRow) => p.pending.length > 0 },
   finished: { label: "Approved", keep: (p: ProjectRow) => p.stage === "approved" },
-  stopped: { label: "Stopped", keep: (p: ProjectRow) => p.stage === "failed" || p.stage === "cancelled" },
+  stopped: { label: "Stopped", keep: (p: ProjectRow) => p.stage === "failed" },
+  cancelled: { label: "Cancelled", keep: (p: ProjectRow) => p.stage === "cancelled" },
 };
 type Filter = keyof typeof FILTERS;
 
@@ -49,7 +50,7 @@ export default function Projects() {
           </Link>
         }
       >
-        Open a series to see its parts or select a standalone video.
+        Manage series, track renders and open individual productions.
       </PageHead>
       {error && <Problem>{error}</Problem>}
       <div className="flex flex-wrap items-center gap-3">
@@ -59,13 +60,13 @@ export default function Projects() {
           onChange={(v) => router.replace(v === "all" ? "/projects" : `/projects?show=${v}`, { scroll: false })}
           options={(Object.keys(FILTERS) as Filter[]).map((k) => ({ value: k, label: FILTERS[k].label, count: projects?.filter(FILTERS[k].keep).length }))}
         />
-        <label className="relative min-w-52 flex-1 lg:ml-auto lg:max-w-72">
+        <label className="relative min-w-40 flex-1 lg:ml-auto lg:max-w-60">
           <span className="sr-only">Search projects</span>
           <Search aria-hidden className="absolute top-3.5 left-3 size-4 text-soft" />
-          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" className="field pl-9" />
+          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search projects" className="field pl-9" />
         </label>
         <label className="flex items-center gap-2">
-          <span className="text-sm text-soft">Sort by</span>
+          <span className="sr-only text-sm text-soft lg:not-sr-only">Sort by</span>
           <select value={sort} onChange={(e) => setSort(e.target.value as keyof typeof SORTS)} className="field w-auto">
             {Object.entries(SORTS).map(([k, s]) => (
               <option key={k} value={k}>
@@ -101,7 +102,7 @@ export default function Projects() {
                     <StageLabel stage={p.stage} paused={p.paused} />
                   </p>
                   {p.stage === "rendering" && <progress value={p.rendered} max={p.scenes || 1} aria-label="Scenes rendered" className="meter mt-2 h-1.5 w-full" />}
-                  <p className="mt-auto flex flex-wrap justify-between gap-x-4 pt-5 text-sm font-medium text-soft">
+                  <p className="mt-auto flex flex-wrap justify-between gap-x-4 pt-4 text-sm font-medium text-soft">
                     <span>
                       {p.scenes ? `${p.scenes} scenes` : "Not planned yet"}
                       {p.has_video && ", 1 video"}

@@ -61,7 +61,7 @@ export default function Harness() {
           )
         }
       >
-        Who does what in a production, and what each one is doing now.
+        Inspect the production pipeline, agent tasks and generated outputs.
       </PageHead>
       {problem && <Problem>{problem}</Problem>}
       {projects?.length === 0 && (
@@ -84,7 +84,7 @@ function Board({ project, picked, onPick }: { project: Project; picked: string; 
   const done = stages.filter((s) => s.state === "done").length;
   return (
     <>
-      <section aria-label="Orchestration" className="panel p-5 md:p-6">
+      <section aria-label="Orchestration" className="panel p-4 md:p-6">
         <div className="mb-6 flex flex-col justify-between gap-x-10 gap-y-3 lg:flex-row lg:items-end">
           <div className="min-w-0">
             <h2 className="title">
@@ -98,7 +98,7 @@ function Board({ project, picked, onPick }: { project: Project; picked: string; 
               <span className="text-soft">. {nextStep(project)}</span>
             </p>
           </div>
-          <div className="w-full shrink-0 lg:w-56">
+          <div className="w-full shrink-0 rounded-xl bg-ink/70 p-4 lg:w-56">
             <p className="text-sm text-soft">
               {done} of {stages.length} steps done
             </p>
